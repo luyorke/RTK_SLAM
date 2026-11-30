@@ -1,0 +1,116 @@
+# Unified RTK-SLAM Profile: Gazebo Classic 11 Quadruped 40-Beam LiDAR + 200Hz IMU + RTK
+fast_lio:
+  ros__parameters:
+    common:
+      lid_topic: "/lidar/points"
+      imu_topic: "/imu/data"
+      time_sync_en: false
+      time_offset_lidar_to_imu: 0.0
+    preprocess:
+      lidar_type: 2                # Velodyne PointCloud2 (40-line Gazebo ray sensor)
+      scan_line: 40
+      scan_rate: 10
+      timestamp_unit: 0
+      blind: 0.5
+      deskew_enable: false         # Gazebo Classic ray scans are physically instantaneous
+      imu_acc_scale: 1.0           # Gazebo IMU outputs m/s^2 directly
+    mapping:
+      acc_cov: 0.2
+      gyr_cov: 0.1
+      b_acc_cov: 0.001
+      b_gyr_cov: 0.0005
+      fov_degree: 360.0
+      det_range: 60.0
+      extrinsic_est_en: false
+      extrinsic_T: [0.05, 0.0, 0.14]
+      extrinsic_R: [1.0, 0.0, 0.0,
+                    0.0, 1.0, 0.0,
+                    0.0, 0.0, 1.0]
+    frames:
+      odom_frame: "odom"
+      base_frame: "base_link"
+      imu_frame: "imu_link"
+      t_base_imu: [0.05, 0.0, 0.05]
+      r_base_imu: [1.0, 0.0, 0.0,
+                   0.0, 1.0, 0.0,
+                   0.0, 0.0, 1.0]
+    publish:
+      path_en: true
+      scan_publish_en: true
+      dense_publish_en: false
+      scan_bodyframe_pub_en: true
+      odom_topic: "/lio/odom"
+      cloud_body_topic: "/lio/cloud_body"
+    point_filter_num: 2
+    max_iteration: 4
+    filter_size_surf: 0.35
+    filter_size_map: 0.40
+    cube_side_length: 400.0
+    feature_extract_enable: false
+    runtime_pos_log_enable: false
+    pcd_save:
+      pcd_save_en: false
+
+rtk_slam_backend:
+  ros__parameters:
+    topics:
+      lio_odom: "/lio/odom"
+      lio_cloud_body: "/lio/cloud_body"
+      gnss_fix: "/gnss/fix"
+    frames:
+      map_frame: "map"
+      odom_frame: "odom"
+      imu_frame: "imu_link"
+    extrinsics:
+      # imu_link -> gnss_ant_link (matching URDF: base->imu [0.05,0,0.05] + imu->ant [0.10,0,0.30] = [0.15,0,0.35])
+      lever_arm_imu: [0.10, 0.0, 0.30]
+      # Evaluate in base_link frame: T_imu_base = (T_base_imu)^-1 = [-0.05, 0, -0.05]
+      t_imu_eval_base: [-0.05, 0.0, -0.05]
+      r_imu_eval_base: [1.0, 0.0, 0.0,
+                        0.0, 1.0, 0.0,
+                        0.0, 0.0, 1.0]
+      time_offset_gnss: 0.0
+    backend:
+      enable_rtk: true
+      enable_lever_arm: true
+      enable_outlier_gating: true
+      enable_loop_closure: true
+      enable_attitude_factor: true
+      enable_robust_rtk_kernel: true
+      use_float: true
+      tf_slew_alpha: 1.0
+    keyframe:
+      min_dist_m: 0.5
+      min_angle_deg: 10.0
+    gate:
+      fix_status_values: [2]
+      float_status_values: [1, 0]
+      fix_sigma_xy_min: 0.02
+      fix_sigma_z_min: 0.04
+      float_sigma_xy_min: 0.50
+      float_sigma_z_min: 1.00
+      float_cov_scale: 2.0
+      fix_cov_max_xy: 0.25
+      float_cov_max_xy: 2.50
+    init:
+      min_travel_m: 3.0
+      min_samples: 10
+      max_rmse_xy: 0.15
+    recapture:
+      jump_base_m: 0.30
+      jump_rate_mps: 0.05
+      chi2_thresh: 11.34
+      outage_timeout_s: 5.0
+      confirm_count: 5
+      drift_ratio: 0.05
+      drift_margin_m: 0.50
+    graph:
+      odom_sigma_rot_rad: 0.01
+      odom_sigma_trans_m: 0.02
+      attitude_sigma_deg: 0.8
+      huber_k: 2.8
+    loop:
+      search_radius_m: 10.0
+      min_time_diff_s: 30.0
+      max_fitness: 0.35
+      voxel_leaf_m: 0.30
