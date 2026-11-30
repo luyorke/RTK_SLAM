@@ -7,8 +7,8 @@
 ## 1. 项目概览
 
 - **总目标**：面向四足机器狗真机部署，基于 **WSL2 Ubuntu 22.04 + ROS 2 Humble** 构建并验证一套高精度、高鲁棒的 **LiDAR + IMU + RTK** SLAM 方案；严格按「开源数据集验证 → 四足仿真环境跑通与退化验证 → 自录实机数据验证 → 真机部署」主线推进。
-- **当前阶段**：`Phase 2 — Task 7：rtk-slam-dataset 开源数据集瘦身、探查与 4 组基线定量评测`
-- **当前状态**：`Task 6 已完成（rtk_slam_backend 完整节点、iSAM2/Huber重捕获/重力因子/GICP回环/稠密导出编译零警告，11/11 GTest 全部通过）；开始 Task 7`
+- **当前阶段**：`Phase 2/3 并行推进 — Task 7（数据集下载与评测）& Task 9（四足 Gazebo 仿真搭建与验收）`
+- **当前状态**：`Task 8 已完成（rtk_sim_degrader 3/3 pytest 通过）；Task 7 数据集后台拉取中，同步推进 Task 9 四足仿真搭建`
 - **最后更新**：2026-11-30
 
 ---
@@ -72,6 +72,9 @@
 | [`.gitignore`](./.gitignore) / [`.gitattributes`](./.gitattributes) | 仓库卫生规则与 LF 换行保障 | 生效中 |
 | [`ros2_ws/src/FAST_LIO_ROS2/`](./ros2_ws/src/FAST_LIO_ROS2/) | 定制版 FAST-LIO2 前端（强制重力对齐 + `deskew_enable` + 合法 `odom->base_link` TF） | 已通过 GTest (3/3) |
 | [`ros2_ws/src/rtk_slam_backend/`](./ros2_ws/src/rtk_slam_backend/) | 自研 GTSAM 4.2 鲁棒 RTK-SLAM 因子图后端（含节点与 launch，全部功能就绪） | 已通过 GTest (11/11) |
+| [`ros2_ws/src/rtk_sim_degrader/`](./ros2_ws/src/rtk_sim_degrader/) | 可控 4 区 RTK 退化/持续 NLOS 欺骗/隧道失锁仿真节点 | 已通过 Pytest (3/3) |
+| [`configs/sim_degrader_4zone.yaml`](./configs/sim_degrader_4zone.yaml) | 仿真 4 区（开阔/持续假固定解/长隧道/坡道）RTK 退化剧本配置 | 生效中 |
+| [`scripts/slim_and_inspect_bag.py`](./scripts/slim_and_inspect_bag.py) | ROS 2 `.db3` 剔除相机话题瘦身与传感器字段/协方差自动探查脚本 | 就绪 |
 
 ---
 
@@ -85,6 +88,7 @@
 
 ## 7. 变更日志
 
+- **2026-11-30 (11)**：Task 8 完成——实现可控 4 区 RTK 退化仿真节点 `rtk_sim_degrader` 与 `configs/sim_degrader_4zone.yaml`，TDD RED(0/3) → GREEN(3/3) 全部通过；同时对齐 `rtk-slam-eval` 的 `[lat,lon,alt]` `enu_origin.json` 格式并通过全部 11/11 后端 GTest。
 - **2026-11-30 (10)**：Task 6 完成——实现 `PoseGraphManager`（iSAM2 + `Pose3AttitudeFactor` + `Huber(2.8)` 强制重线性化重捕获 + `PriorFactor` 索引移除 + GICP `Cauchy(2.8)` 回环 + 停机全量 LM 批精化）、`TrajectoryExporter`、`rtk_slam_backend_node` 与统一 `rtk_slam.launch.py`，全部 11/11 GTest 零警告通过。
 - **2026-11-30 (9)**：Task 5 完成——实现 4-DoF 重力约束初始化器（`GlobalInitializer`）与抗持续 NLOS 距离界重捕获状态机（`RecaptureManager`），TDD RED → GREEN 4/4 通过（累计 8/8 零警告通过）。
 - **2026-11-30 (8)**：Task 4 完成——实现 `rtk_slam_backend` 核心数学层（`GeoConverter`、`LioInterpolator`、`RtkLeverArmFactor` 解析雅可比、`RtkQualityGate`），TDD RED(0/4) → GREEN(4/4) 零警告通过。

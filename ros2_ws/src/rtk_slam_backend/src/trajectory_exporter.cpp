@@ -75,11 +75,11 @@ bool TrajectoryExporter::writeEnuOriginJson(
     return false;
   }
   out << std::fixed << std::setprecision(10)
-      << "{\n"
-      << "  \"latitude\": " << lat0 << ",\n"
-      << "  \"longitude\": " << lon0 << ",\n"
-      << "  \"altitude\": " << alt0 << "\n"
-      << "}\n";
+      << "[\n"
+      << "  " << lat0 << ",\n"
+      << "  " << lon0 << ",\n"
+      << "  " << alt0 << "\n"
+      << "]\n";
   return out.good();
 }
 

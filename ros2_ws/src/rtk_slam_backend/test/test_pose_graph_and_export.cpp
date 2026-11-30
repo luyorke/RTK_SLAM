@@ -166,12 +166,14 @@ TEST(PoseGraphAndExportTest, DenseOfflineBackfillAndEnuOriginExport) {
   ASSERT_TRUE(TrajectoryExporter::writeOfflineTrajectory(
       tmp_dir.string(), pg.denseOdomHistory(), batch_opt, pg.keyframes(), T_imu_eval_base));
 
-  // Verify enu_origin.json exists and contains coordinates
+  // Verify enu_origin.json matches rtk-slam-eval array format [lat, lon, alt]
   std::ifstream jf(tmp_dir / "enu_origin.json");
   ASSERT_TRUE(jf.is_open());
   std::string json_str((std::istreambuf_iterator<char>(jf)), std::istreambuf_iterator<char>());
+  EXPECT_NE(json_str.find("["), std::string::npos);
   EXPECT_NE(json_str.find("48.7758"), std::string::npos);
   EXPECT_NE(json_str.find("9.1829"), std::string::npos);
+  EXPECT_NE(json_str.find("250.5"), std::string::npos);
 
   // Verify traj_offline.txt has all 51 dense poses (including pre-init t=0.0!), monotonic, exact frame offset
   std::ifstream tf(tmp_dir / "traj_offline.txt");
