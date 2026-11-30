@@ -7,8 +7,8 @@
 ## 1. 项目概览
 
 - **总目标**：面向四足机器狗真机部署，基于 **WSL2 Ubuntu 22.04 + ROS 2 Humble** 构建并验证一套高精度、高鲁棒的 **LiDAR + IMU + RTK** SLAM 方案；严格按「开源数据集验证 → 四足仿真环境跑通与退化验证 → 自录实机数据验证 → 真机部署」主线推进。
-- **当前阶段**：`Phase 2 — Task 6：后端 iSAM2 因子图引擎、重力姿态约束、GICP 回环、稠密轨迹导出与 ROS 2 节点`
-- **当前状态**：`Task 5 已完成（4-DoF 重力约束初始化器与抗持续 NLOS 距离界重捕获状态机 4/4 GTest 通过，累计 8/8 通过）；开始 Task 6`
+- **当前阶段**：`Phase 2 — Task 7：rtk-slam-dataset 开源数据集瘦身、探查与 4 组基线定量评测`
+- **当前状态**：`Task 6 已完成（rtk_slam_backend 完整节点、iSAM2/Huber重捕获/重力因子/GICP回环/稠密导出编译零警告，11/11 GTest 全部通过）；开始 Task 7`
 - **最后更新**：2026-11-30
 
 ---
@@ -71,7 +71,7 @@
 | [`scripts/setup_wsl_ros2.sh`](./scripts/setup_wsl_ros2.sh) | WSL2 Ubuntu 22.04 ROS 2 Humble + GTSAM + Gazebo 11 一键配置脚本 | 已验证 |
 | [`.gitignore`](./.gitignore) / [`.gitattributes`](./.gitattributes) | 仓库卫生规则与 LF 换行保障 | 生效中 |
 | [`ros2_ws/src/FAST_LIO_ROS2/`](./ros2_ws/src/FAST_LIO_ROS2/) | 定制版 FAST-LIO2 前端（强制重力对齐 + `deskew_enable` + 合法 `odom->base_link` TF） | 已通过 GTest (3/3) |
-| [`ros2_ws/src/rtk_slam_backend/`](./ros2_ws/src/rtk_slam_backend/) | 自研 GTSAM 4.2 鲁棒 RTK-SLAM 因子图后端（Task 4–5 完成，Task 6 开发中） | 开发中（8/8 GTest 通过） |
+| [`ros2_ws/src/rtk_slam_backend/`](./ros2_ws/src/rtk_slam_backend/) | 自研 GTSAM 4.2 鲁棒 RTK-SLAM 因子图后端（含节点与 launch，全部功能就绪） | 已通过 GTest (11/11) |
 
 ---
 
@@ -85,6 +85,7 @@
 
 ## 7. 变更日志
 
+- **2026-11-30 (10)**：Task 6 完成——实现 `PoseGraphManager`（iSAM2 + `Pose3AttitudeFactor` + `Huber(2.8)` 强制重线性化重捕获 + `PriorFactor` 索引移除 + GICP `Cauchy(2.8)` 回环 + 停机全量 LM 批精化）、`TrajectoryExporter`、`rtk_slam_backend_node` 与统一 `rtk_slam.launch.py`，全部 11/11 GTest 零警告通过。
 - **2026-11-30 (9)**：Task 5 完成——实现 4-DoF 重力约束初始化器（`GlobalInitializer`）与抗持续 NLOS 距离界重捕获状态机（`RecaptureManager`），TDD RED → GREEN 4/4 通过（累计 8/8 零警告通过）。
 - **2026-11-30 (8)**：Task 4 完成——实现 `rtk_slam_backend` 核心数学层（`GeoConverter`、`LioInterpolator`、`RtkLeverArmFactor` 解析雅可比、`RtkQualityGate`），TDD RED(0/4) → GREEN(4/4) 零警告通过。
 - **2026-11-30 (7)**：Task 3 完成——定制 `FAST_LIO_ROS2`（`livox_ros_driver2` 可选编译、斜坡重力对齐、Gazebo 无 `time` 瞬时扫描 `deskew_enable`、REP-105 `odom -> base_link` TF、修正原版发布前未填协方差 bug），`colcon build` 与 GTest 3/3 全部通过。
