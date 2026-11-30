@@ -155,6 +155,16 @@ typedef struct {
   uint8_t line;       /**< Laser line id     */
   double timestamp;   /**< Point timestamp */
 } LivoxPointXyzitlt;
+
+typedef struct {
+  float x;              /**< X axis, Unit:m */
+  float y;              /**< Y axis, Unit:m */
+  float z;              /**< Z axis, Unit:m */
+  float intensity;      /**< Intensity   */
+  std::uint32_t tag;    /**< Livox point tag (uint32) */
+  std::uint32_t line;   /**< Laser line id (uint32) */
+  std::uint32_t offset_time; /**< Per-point time offset (ns) */
+} LivoxPointXyzitlo;
 }
 POINT_CLOUD_REGISTER_POINT_STRUCT(livox_ros::LivoxPointXyzrtl,
     (float, x, x)
@@ -182,6 +192,16 @@ POINT_CLOUD_REGISTER_POINT_STRUCT(livox_ros::LivoxPointXyzitlt,
     (uint8_t, tag, tag)
     (uint8_t, line, line)
     (double, timestamp, timestamp)
+)
+
+POINT_CLOUD_REGISTER_POINT_STRUCT(livox_ros::LivoxPointXyzitlo,
+    (float, x, x)
+    (float, y, y)
+    (float, z, z)
+    (float, intensity, intensity)
+    (std::uint32_t, tag, tag)
+    (std::uint32_t, line, line)
+    (std::uint32_t, offset_time, offset_time)
 )
 
 class Preprocess

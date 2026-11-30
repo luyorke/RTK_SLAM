@@ -1,0 +1,118 @@
+# Unified RTK-SLAM Profile: rtk-slam-dataset (Livox Mid-360 + Built-in 200Hz IMU + SAPOS RTK)
+# Extrinsics verbatim from Willyzw/rtk-slam-eval/calib/calib.yaml; sensor fields verified by slim_and_inspect_bag.py.
+fast_lio:
+  ros__parameters:
+    common:
+      lid_topic: "/livox/points"
+      imu_topic: "/livox/imu"
+      time_sync_en: false
+      time_offset_lidar_to_imu: 0.0
+    preprocess:
+      lidar_type: 4                # MID360 PointCloud2 (x,y,z,intensity,tag,line,offset_time[ns])
+      scan_line: 4
+      scan_rate: 10
+      timestamp_unit: 3            # NS (offset_time 0..100e6 ns -> 0..100 ms)
+      blind: 0.5
+      deskew_enable: true          # Real Livox Mid-360 continuous scan motion compensation
+      imu_acc_scale: 1.0           # Verified mean |acc| = 9.79 m/s^2 (already m/s^2)
+    mapping:
+      acc_cov: 0.1
+      gyr_cov: 0.1
+      b_acc_cov: 0.0001
+      b_gyr_cov: 0.0001
+      fov_degree: 360.0
+      det_range: 100.0
+      extrinsic_est_en: false
+      extrinsic_T: [-0.011, -0.023, 0.044]
+      extrinsic_R: [1.0, 0.0, 0.0,
+                    0.0, 1.0, 0.0,
+                    0.0, 0.0, 1.0]
+    frames:
+      odom_frame: "odom"
+      base_frame: "base_link"
+      imu_frame: "imu_link"
+      t_base_imu: [0.073, 0.023, 0.172]
+      r_base_imu: [1.0, 0.0, 0.0,
+                   0.0, 1.0, 0.0,
+                   0.0, 0.0, 1.0]
+    publish:
+      path_en: true
+      scan_publish_en: true
+      dense_publish_en: false
+      scan_bodyframe_pub_en: true
+      odom_topic: "/lio/odom"
+      cloud_body_topic: "/lio/cloud_body"
+    point_filter_num: 3
+    max_iteration: 4
+    filter_size_surf: 0.4
+    filter_size_map: 0.4
+    cube_side_length: 1000.0
+    feature_extract_enable: false
+    runtime_pos_log_enable: false
+    pcd_save:
+      pcd_save_en: false
+
+rtk_slam_backend:
+  ros__parameters:
+    topics:
+      lio_odom: "/lio/odom"
+      lio_cloud_body: "/lio/cloud_body"
+      gnss_fix: "/gnss/fix"
+    frames:
+      map_frame: "map"
+      odom_frame: "odom"
+      imu_frame: "imu_link"
+    extrinsics:
+      # calib.yaml: gnss_antenna_phase_center in IMU frame
+      lever_arm_imu: [0.023, -0.023, 0.090]
+      # calib.yaml: base_center in IMU frame (matches eval/transform_imu_to_base.py)
+      t_imu_eval_base: [-0.073, -0.023, -0.172]
+      r_imu_eval_base: [1.0, 0.0, 0.0,
+                        0.0, 1.0, 0.0,
+                        0.0, 0.0, 1.0]
+      time_offset_gnss: 0.0
+    backend:
+      enable_rtk: true
+      enable_lever_arm: true
+      enable_outlier_gating: true
+      enable_loop_closure: true
+      enable_attitude_factor: true
+      enable_robust_rtk_kernel: true
+      use_float: true
+      tf_slew_alpha: 1.0
+    keyframe:
+      min_dist_m: 0.5
+      min_angle_deg: 10.0
+    gate:
+      # rtk-slam-dataset NavSatFix uses status=0 for RTK Fix (std_x ~0.01m) and status=-1 for NO_FIX/SPP
+      fix_status_values: [0, 2]
+      float_status_values: [1]
+      fix_sigma_xy_min: 0.02
+      fix_sigma_z_min: 0.04
+      float_sigma_xy_min: 0.50
+      float_sigma_z_min: 1.00
+      float_cov_scale: 2.0
+      fix_cov_max_xy: 0.15
+      float_cov_max_xy: 2.50
+    init:
+      min_travel_m: 3.0
+      min_samples: 10
+      max_rmse_xy: 0.20
+    recapture:
+      jump_base_m: 0.35
+      jump_rate_mps: 0.08
+      chi2_thresh: 11.34
+      outage_timeout_s: 5.0
+      confirm_count: 5
+      drift_ratio: 0.06
+      drift_margin_m: 0.50
+    graph:
+      odom_sigma_rot_rad: 0.002
+      odom_sigma_trans_m: 0.01
+      attitude_sigma_deg: 0.5
+      huber_k: 2.8
+    loop:
+      search_radius_m: 8.0
+      min_time_diff_s: 60.0
+      max_fitness: 0.12
+      voxel_leaf_m: 0.35

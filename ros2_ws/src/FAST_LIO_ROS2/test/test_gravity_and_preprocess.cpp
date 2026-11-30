@@ -116,3 +116,62 @@ TEST(FastLioCustomizationTest, BaseLinkTfComposition) {
   EXPECT_LT((R_check - R_odom_imu).norm(), 1e-9);
   EXPECT_LT((t_check - t_odom_imu).norm(), 1e-9);
 }
+
+TEST(FastLioCustomizationTest, Mid360OffsetTimePointCloud2Deskew) {
+  // Exact PointCloud2 layout from rtk-slam-dataset /livox/points:
+  // x,y,z,intensity (FLOAT32), tag,line,offset_time (UINT32, nanoseconds 0..100ms)
+  auto msg = std::make_unique<sensor_msgs::msg::PointCloud2>();
+  msg->header.frame_id = "livox_frame";
+  msg->height = 1;
+  msg->width = 5;
+  msg->is_bigendian = false;
+  msg->is_dense = true;
+
+  sensor_msgs::PointCloud2Modifier modifier(*msg);
+  modifier.setPointCloud2Fields(
+      7,
+      "x", 1, sensor_msgs::msg::PointField::FLOAT32,
+      "y", 1, sensor_msgs::msg::PointField::FLOAT32,
+      "z", 1, sensor_msgs::msg::PointField::FLOAT32,
+      "intensity", 1, sensor_msgs::msg::PointField::FLOAT32,
+      "tag", 1, sensor_msgs::msg::PointField::UINT32,
+      "line", 1, sensor_msgs::msg::PointField::UINT32,
+      "offset_time", 1, sensor_msgs::msg::PointField::UINT32);
+  modifier.resize(5);
+
+  sensor_msgs::PointCloud2Iterator<float> ix(*msg, "x");
+  sensor_msgs::PointCloud2Iterator<float> iy(*msg, "y");
+  sensor_msgs::PointCloud2Iterator<float> iz(*msg, "z");
+  sensor_msgs::PointCloud2Iterator<float> ii(*msg, "intensity");
+  sensor_msgs::PointCloud2Iterator<uint32_t> itag(*msg, "tag");
+  sensor_msgs::PointCloud2Iterator<uint32_t> iline(*msg, "line");
+  sensor_msgs::PointCloud2Iterator<uint32_t> iot(*msg, "offset_time");
+
+  const uint32_t tags[5] = {0u, 16u, 32u, 128u, 192u};  // tag 32 (0x20) is noise/dust
+  const uint32_t ots[5] = {0u, 25000000u, 50000000u, 75000000u, 100000000u};
+  for (int i = 0; i < 5; ++i, ++ix, ++iy, ++iz, ++ii, ++itag, ++iline, ++iot) {
+    *ix = 4.0f + static_cast<float>(i);
+    *iy = 1.0f;
+    *iz = 0.5f;
+    *ii = 50.0f;
+    *itag = tags[i];
+    *iline = static_cast<uint32_t>(i % 4);
+    *iot = ots[i];
+  }
+
+  Preprocess pre;
+  pre.set(false, MID360, 0.5, 1);
+  pre.N_SCANS = 4;
+  pre.time_unit = NS;
+  pre.deskew_enable = true;
+
+  PointCloudXYZI::Ptr out(new PointCloudXYZI());
+  pre.process(msg, out);
+
+  // 4 valid points (tag=32 filtered out), exact millisecond curvatures 0, 25, 75, 100 ms
+  ASSERT_EQ(out->points.size(), 4u);
+  EXPECT_NEAR(out->points[0].curvature, 0.0f, 1e-4f);
+  EXPECT_NEAR(out->points[1].curvature, 25.0f, 1e-4f);
+  EXPECT_NEAR(out->points[2].curvature, 75.0f, 1e-4f);
+  EXPECT_NEAR(out->points[3].curvature, 100.0f, 1e-4f);
+}

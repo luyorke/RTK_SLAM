@@ -457,6 +457,9 @@ class RtkSlamBackendNode : public rclcpp::Node {
   }
 
   void tryDetectLoopClosureLocked(size_t cur_kf) {
+    if (stat_loops_ > 0 && cur_kf < last_loop_kf_ + 10) {
+      return;
+    }
     if (cur_kf >= kf_clouds_.size() || !kf_clouds_[cur_kf] || kf_clouds_[cur_kf]->size() < 50) {
       return;
     }
@@ -503,7 +506,7 @@ class RtkSlamBackendNode : public rclcpp::Node {
 
     const gtsam::Pose3 init_guess = cand_pose.between(cur_pose);
     pcl::GeneralizedIterativeClosestPoint<pcl::PointXYZI, pcl::PointXYZI> gicp;
-    gicp.setMaxCorrespondenceDistance(2.0);
+    gicp.setMaxCorrespondenceDistance(1.5);
     gicp.setMaximumIterations(30);
     gicp.setTransformationEpsilon(1e-4);
     gicp.setInputSource(kf_clouds_[cur_kf]);
@@ -519,15 +522,26 @@ class RtkSlamBackendNode : public rclcpp::Node {
     const gtsam::Pose3 T_cand_cur(
         gtsam::Rot3(T_cand_cur_mat.block<3, 3>(0, 0)),
         gtsam::Point3(T_cand_cur_mat.block<3, 1>(0, 3)));
+
+    // Reject geometrically implausible GICP snaps (e.g., adjacent parallel corridor walls)
+    const gtsam::Pose3 delta = init_guess.between(T_cand_cur);
+    const double delta_trans = delta.translation().norm();
+    const double delta_rot_deg = gtsam::Rot3::Logmap(delta.rotation()).norm() * 180.0 / M_PI;
+    if (delta_trans > 3.0 || delta_rot_deg > 15.0) {
+      return;
+    }
+
     Eigen::Matrix<double, 6, 1> sigmas;
-    const double s = std::max(0.05, std::sqrt(gicp.getFitnessScore()));
-    sigmas << s, s, s, s, s, s;
+    const double s_trans = std::max(0.08, std::sqrt(gicp.getFitnessScore()));
+    const double s_rot = std::max(0.02, 0.2 * s_trans);
+    sigmas << s_rot, s_rot, s_rot, s_trans, s_trans, s_trans;
     pose_graph_->addLoopFactor(static_cast<size_t>(best_cand), cur_kf, T_cand_cur, sigmas);
+    last_loop_kf_ = cur_kf;
     stat_loops_++;
     RCLCPP_INFO(
         this->get_logger(),
-        "Loop closure added: kf %d <-> kf %zu (fitness=%.4f)",
-        best_cand, cur_kf, gicp.getFitnessScore());
+        "Loop closure added: kf %d <-> kf %zu (fitness=%.4f, dT=%.2fm, dR=%.1fdeg)",
+        best_cand, cur_kf, gicp.getFitnessScore(), delta_trans, delta_rot_deg);
   }
 
   void publishGlobalOutputsLocked(
@@ -630,6 +644,7 @@ class RtkSlamBackendNode : public rclcpp::Node {
   size_t stat_rtk_rejected_ = 0;
   size_t stat_recaptures_ = 0;
   size_t stat_loops_ = 0;
+  size_t last_loop_kf_ = 0;
 
   // ROS interfaces
   rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr sub_lio_odom_;

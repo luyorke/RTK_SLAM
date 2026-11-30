@@ -575,6 +575,38 @@ void Preprocess::mid360_handler(const sensor_msgs::msg::PointCloud2::UniquePtr &
   pl_corn.clear();
   pl_full.clear();
 
+  if (hasPointField(*msg, "offset_time"))
+  {
+    pcl::PointCloud<livox_ros::LivoxPointXyzitlo> pl_orig;
+    pcl::fromROSMsg(*msg, pl_orig);
+    const size_t plsize = pl_orig.points.size();
+    if (plsize == 0) return;
+    pl_surf.reserve(plsize);
+
+    given_offset_time = deskew_enable;
+    for (size_t i = 0; i < plsize; ++i)
+    {
+      if (static_cast<int>(i) % point_filter_num != 0) continue;
+      const auto &pt = pl_orig.points[i];
+      if (((pt.tag & 0x30u) != 0x00u) && ((pt.tag & 0x30u) != 0x10u)) continue;
+      if (!std::isfinite(pt.x) || !std::isfinite(pt.y) || !std::isfinite(pt.z)) continue;
+      if (pt.x * pt.x + pt.y * pt.y + pt.z * pt.z <= (blind * blind)) continue;
+      PointType added_pt;
+      added_pt.x = pt.x;
+      added_pt.y = pt.y;
+      added_pt.z = pt.z;
+      added_pt.intensity = pt.intensity;
+      added_pt.normal_x = 0.0f;
+      added_pt.normal_y = 0.0f;
+      added_pt.normal_z = 0.0f;
+      added_pt.curvature = deskew_enable
+          ? static_cast<float>(static_cast<double>(pt.offset_time) * static_cast<double>(time_unit_scale))
+          : 0.0f;
+      pl_surf.push_back(std::move(added_pt));
+    }
+    return;
+  }
+
   if (hasPointField(*msg, "timestamp"))
   {
     pcl::PointCloud<livox_ros::LivoxPointXyzitlt> pl_orig;
