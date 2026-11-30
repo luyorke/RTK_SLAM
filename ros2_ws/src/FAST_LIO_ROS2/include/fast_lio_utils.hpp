@@ -1,0 +1,39 @@
+#pragma once
+
+#include <Eigen/Core>
+#include <Eigen/Geometry>
+#include <cmath>
+#include <utility>
+
+namespace fast_lio {
+
+// Compute gravity-aligning rotation R_odom_imu (zero ZYX yaw) such that:
+//   R_odom_imu * (-mean_acc.normalized() * g) == (0, 0, -g)^T
+inline Eigen::Matrix3d computeGravityAlignmentRotation(const Eigen::Vector3d& mean_acc) {
+  const double norm = mean_acc.norm();
+  if (norm < 1e-6) {
+    return Eigen::Matrix3d::Identity();
+  }
+  const Eigen::Vector3d up_body = mean_acc / norm;
+  const Eigen::Vector3d up_world(0.0, 0.0, 1.0);
+  const Eigen::Matrix3d R0 =
+      Eigen::Quaterniond::FromTwoVectors(up_body, up_world).toRotationMatrix();
+  const double yaw = std::atan2(R0(1, 0), R0(0, 0));
+  const Eigen::Matrix3d Rz_neg_yaw =
+      Eigen::AngleAxisd(-yaw, Eigen::Vector3d::UnitZ()).toRotationMatrix();
+  return Rz_neg_yaw * R0;
+}
+
+// Compose REP-105 legal TF T_odom_base = T_odom_imu * (T_base_imu)^-1
+// where T_base_imu transforms points from imu_link into base_link.
+inline std::pair<Eigen::Matrix3d, Eigen::Vector3d> composeOdomToBase(
+    const Eigen::Matrix3d& R_odom_imu,
+    const Eigen::Vector3d& t_odom_imu,
+    const Eigen::Matrix3d& R_base_imu,
+    const Eigen::Vector3d& t_base_imu) {
+  const Eigen::Matrix3d R_odom_base = R_odom_imu * R_base_imu.transpose();
+  const Eigen::Vector3d t_odom_base = t_odom_imu - R_odom_base * t_base_imu;
+  return {R_odom_base, t_odom_base};
+}
+
+}  // namespace fast_lio

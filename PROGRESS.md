@@ -7,8 +7,8 @@
 ## 1. 项目概览
 
 - **总目标**：面向四足机器狗真机部署，基于 **WSL2 Ubuntu 22.04 + ROS 2 Humble** 构建并验证一套高精度、高鲁棒的 **LiDAR + IMU + RTK** SLAM 方案；严格按「开源数据集验证 → 四足仿真环境跑通与退化验证 → 自录实机数据验证 → 真机部署」主线推进。
-- **当前阶段**：`Phase 2 — Task 3：定制 FAST_LIO_ROS2 前端`
-- **当前状态**：`Phase 1 全部验收通过（WSL2 Ubuntu 22.04.5 on E: + ROS 2 Humble + CycloneDDS + GTSAM 4.2a9 + GeographicLib + Gazebo 11.10.2）；进入 Phase 2 Task 3`
+- **当前阶段**：`Phase 2 — Task 4：自研后端 rtk_slam_backend 核心数学层（TDD）`
+- **当前状态**：`Task 3 已完成（FAST_LIO_ROS2 定制编译与 3/3 GTest 全部通过）；开始 Task 4（GeoConverter / LioInterpolator / RtkLeverArmFactor / RtkQualityGate）`
 - **最后更新**：2026-11-30
 
 ---
@@ -70,18 +70,21 @@
 | [`docs/03_implementation_plan.md`](./docs/03_implementation_plan.md) | Phase 1B–Phase 3 完整分步实施计划（Task 1–Task 9） | 执行中（Native） |
 | [`scripts/setup_wsl_ros2.sh`](./scripts/setup_wsl_ros2.sh) | WSL2 Ubuntu 22.04 ROS 2 Humble + GTSAM + Gazebo 11 一键配置脚本 | 已验证 |
 | [`.gitignore`](./.gitignore) / [`.gitattributes`](./.gitattributes) | 仓库卫生规则与 LF 换行保障 | 生效中 |
+| [`ros2_ws/src/FAST_LIO_ROS2/`](./ros2_ws/src/FAST_LIO_ROS2/) | 定制版 FAST-LIO2 前端（强制重力对齐 + `deskew_enable` + 合法 `odom->base_link` TF） | 已通过 GTest (3/3) |
 
 ---
 
 ## 6. 下一步行动（Next Action）
 
-1. 执行 Task 3：拉取并定制 `FAST_LIO_ROS2`（强制重力对齐、`deskew_enable`、合法 `odom -> base_link` TF）并通过 GTest。
-2. 依次完成 Task 4–6（自研 `rtk_slam_backend` TDD 实现）与 Task 7（`rtk-slam-dataset` 瘦身与 4 组基线评测）。
+1. 执行 Task 4–6：按 TDD 顺序完成自研 C++ 后端 `rtk_slam_backend`（核心数学/杆臂因子 → 4-DoF 初始化与距离界重捕获 → iSAM2/重力约束/GICP 回环/稠密导出与 ROS 2 节点）。
+2. 执行 Task 7：`rtk-slam-dataset` 瘦身探查与 4 组基线定量评测。
 3. 进入 Phase 3（Task 8–9：四足 Gazebo 仿真与 4 区可控 RTK 退化验收）。
 
 ---
 
 ## 7. 变更日志
+
+- **2026-11-30 (7)**：Task 3 完成——定制 `FAST_LIO_ROS2`（`livox_ros_driver2` 可选编译、斜坡重力对齐、Gazebo 无 `time` 瞬时扫描 `deskew_enable`、REP-105 `odom -> base_link` TF、修正原版发布前未填协方差 bug），`colcon build` 与 GTest 3/3 全部通过。
 
 - **2026-11-30 (6)**：Phase 1B 完成——WSL2 Ubuntu 22.04.5 部署至 `E:\WSL\Ubuntu-22.04\ext4.vhdx`，ROS 2 Humble + CycloneDDS + GTSAM 4.2a9 + GeographicLib + Gazebo 11.10.2 安装及 C++ 冒烟测试全部通过（`geo_err=2.5e-10`）；建立 `~/rtk_slam_ws/src -> /mnt/d/RTK_SLAM/ros2_ws/src` 快速编译软链；进入 Phase 2 Task 3。
 
