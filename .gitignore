@@ -1,0 +1,25 @@
+# ROS 2 build artifacts
+ros2_ws/build/
+ros2_ws/install/
+ros2_ws/log/
+
+# Large datasets & bags (kept local, never committed)
+data/
+*.db3
+*.db3-shm
+*.db3-wal
+*.bag
+*.mcap
+*.pcd
+*.ply
+
+# Python / C++ / OS / Editor scratch
+__pycache__/
+*.py[cod]
+*.so
+*.o
+.pytest_cache/
+.vscode/
+.superpowers/
+*.tmp
+*.log

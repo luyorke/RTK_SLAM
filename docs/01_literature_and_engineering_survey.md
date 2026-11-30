@@ -67,10 +67,11 @@ RTK/GNSS 与 SLAM 融合的核心价值在于互补：**SLAM（LiDAR/视觉+IMU�
 - **论文**：Wei Zhang, Vincent Ress, David Skuddis, Uwe Soergel, Norbert Haala, *"An RTK-SLAM Dataset for Absolute Accuracy Evaluation in GNSS-Degraded Environments"*
 - **数据下载**：`https://huggingface.co/datasets/Willyzw/rtk-slam-dataset`（同时提供 ROS1 `.bag`、ROS2 `.db3` 与 EuRoC 格式）
 - **官方评测套件**：`https://github.com/Willyzw/rtk-slam-eval`（TUM 轨迹格式、`calib.yaml`、全站仪真值与全局绝对误差计算脚本）
-- **传感器套件（手持平台）**：
-  - LiDAR + IMU：Livox MID-360（10 Hz 点云 / 200 Hz IMU）
-  - 相机：2 MP 全局快门相机（20 Hz）
-  - RTK 接收机：和芯星通 Unicore UM980（10 Hz，SAPOS 差分校正，以 ROS `sensor_msgs/NavSatFix` 与 `rtk.txt` 提供）
+- **传感器套件（手持平台）与 ROS 2 `.db3` 核实话题**：
+  - LiDAR：Livox MID-360（10 Hz）— `/livox/points`（`sensor_msgs/PointCloud2`）与 `/livox/lidar`（`livox_ros_driver/CustomMsg`）
+  - IMU：Livox 内置 IMU（200 Hz）— `/livox/imu`（`sensor_msgs/Imu`）
+  - 相机：2 MP 全局快门相机（20 Hz）— `/camera/image_raw/compressed`（`sensor_msgs/CompressedImage`）
+  - RTK 接收机：和芯星通 Unicore UM980（10 Hz，SAPOS 差分）— `/gnss/fix`（`sensor_msgs/NavSatFix`）及 `rtk.txt`
 - **核心特色与场景**：
   - **独立真值**：RTK 严格作为算法输入；真值由**全站仪测量**的 UTM Zone 32N (ETRS89) 检查点提供。论文证明传统 SE(3) 对齐 ATE 可低估绝对误差高达 **76%**。
   - **数据序列**：
