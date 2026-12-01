@@ -7,8 +7,8 @@
 ## 1. 项目概览
 
 - **总目标**：面向四足机器狗真机部署，基于 **WSL2 Ubuntu 22.04 + ROS 2 Humble** 构建并验证一套高精度、高鲁棒的 **LiDAR + IMU + RTK** SLAM 方案；严格按「开源数据集验证 → 四足仿真环境跑通与退化验证 → 自录实机数据验证 → 真机部署」主线推进。
-- **当前阶段**：Phase 3 的 SLAM 仿真验证已按当前覆盖范围收口，足式四区全闭环保留为待补项。Phase 4 按用户要求暂缓。
-- **当前状态**：四个 ROS 2 包构建通过，WSL2 下 30/30 独立自动化测试通过（5 个 `fast_lio` GTest、13 个后端 GTest、1 个 ROS 2 节点集成测试、4 个 RTK 退化器 Pytest、7 个数据工具 Unittest）。冻结配置下，最新后端在 `construction_seq1` 与 `stadtgarten_seq1` 离线 RMSE 分别为 `0.225 m` 与 `0.082 m`，覆盖 16/16 与 36/36 个控制点。两组仿真归档已逐字节复算一致。
+- **当前阶段**：Phase 3 审查中可复现问题的首轮改进和验证已归档。足式上下坡和 Phase 4 仍按 D-13 暂缓。
+- **当前状态**：`ee43794` 构建通过四个 ROS 2 包及 34/34 独立测试。四轮 SLAM TF 首趟完成 9/9，终版复跑在最后一段转向前完成 8/9。Go2 终版回放 6,081 条 RTK 时间戳全部匹配且回环数为 0。出口假 Fix 压力场景与 Stadtgarten 零回退条件未达标。原始 Phase 2/3 基准归档保留。
 - **最后更新**：2026-12-01
 
 ---
@@ -19,8 +19,8 @@
 | :--- | :--- | :---: | :--- |
 | **Phase 0** | 文献/工程调研 & 需求对齐 | `已完成` | 规则文档、进度文档、调研报告、确认全部核心需求 |
 | **Phase 1** | 详细技术方案设计 & 环境就绪 | `已完成` | 冻结方案 v1.1、实施计划、WSL2(E盘) + ROS 2 Humble + GTSAM 4.2 + Gazebo 11 冒烟通过 |
-| **Phase 2** | 开源数据集基线与融合验证 | `双序列复验通过` | 最新后端与同一冻结配置的 `rtk-slam-dataset` 双序列定量评测（[报告](./results/phase2_dataset_benchmark.md)），回放归档位于 `data/validation_final/` |
-| **Phase 3** | 四足 Gazebo 仿真与退化工况验证 | `SLAM 验证已收口` | `wheeled_proxy` 通过四区闭环门禁。12-DOF 足式 `champ_go2` 验证至 Zone D 坡口，覆盖在线 Float/Single、持续假固定解和隧道重捕获。足式上下坡与全闭环保留为待补项（[报告](./results/phase3_sim_benchmark.md)） |
+| **Phase 2** | 开源数据集基线与融合验证 | `原基准保留，审查回归有差项` | `ee43794` 冻结配置离线 `0.2227 m` / `0.1018 m`，全点匹配。Stadtgarten 旧基准 `0.0820 m`，两次审查跑离线均高于该值（[执行记录](./docs/04_critical_audit_and_optimization_roadmap.md)） |
+| **Phase 3** | 四足 Gazebo 仿真与退化工况验证 | `标准工况有实证，新增压力项待解` | 四轮完成 SLAM TF 首趟闭环，终版复跑到 8/9。Go2 回放覆盖至坡口。出口 `1.5 m` 假 Fix 复现误接纳，足式上下坡与全闭环按 D-13 待补（[执行记录](./docs/04_critical_audit_and_optimization_roadmap.md)） |
 | **Phase 4** | 自录数据验证 & 真机部署准备 | `暂缓` | 用户确认当前继续仿真，录制和标定检查保留在第 6 节 |
 
 ---
@@ -54,6 +54,7 @@
 | D-11 | Phase 1–3 先跑通通用单天线模式与 ≥ 10 Hz（与雷达同频）`odom -> base_link`；高频 IMU 预测与双天线航向留待 Phase 4 真机按需扩展 | 2026-11-30 |
 | D-12 | `docs/02_technical_design.md` (v1.1) 批准冻结，进入按 `docs/03_implementation_plan.md` 实施阶段 | 2026-11-30 |
 | D-13 | 暂缓真机自录验证，先收口已覆盖的 SLAM 仿真验证，将足式上下坡与全闭环列为待补项 | 2026-12-01 |
+| D-14 | 按可复现故障与当前仿真验收执行审查，控制部署工程复杂度 | 2026-12-01 |
 
 ### 待与用户协商决策
 | 编号 | 待定问题 | 影响范围 |
@@ -71,6 +72,7 @@
 | [`docs/01_literature_and_engineering_survey.md`](./docs/01_literature_and_engineering_survey.md) | RTK-SLAM 论文、成熟工程框架、数据集与仿真方案调研（已修正 IC-GVINS 分类） | 已完成 |
 | [`docs/02_technical_design.md`](./docs/02_technical_design.md) | Phase 1 详细技术实施方案 v1.1 | 已批准冻结 |
 | [`docs/03_implementation_plan.md`](./docs/03_implementation_plan.md) | Phase 1B–Phase 3 完整分步实施计划（Task 1–Task 9） | 已全部完成 |
+| [`docs/04_critical_audit_and_optimization_roadmap.md`](./docs/04_critical_audit_and_optimization_roadmap.md) | 基线审查、证据、改进工作包与本轮执行记录 | 本轮归档 |
 | [`scripts/setup_wsl_ros2.sh`](./scripts/setup_wsl_ros2.sh) | WSL2 Ubuntu 22.04 ROS 2 Humble + GTSAM + Gazebo 11 一键配置脚本 | 已验证 |
 | [`scripts/slim_and_inspect_bag.py`](./scripts/slim_and_inspect_bag.py) | 多分包 ROS 2 `.db3` 瘦身、完整性核验与传感器探查脚本 | 已通过单测 |
 | [`scripts/download_parallel.py`](./scripts/download_parallel.py) | 支持 SHA-256 校验与原子替换的断点并行下载脚本 | 已通过单测 |
@@ -78,12 +80,13 @@
 | [`scripts/replay_public_dataset.py`](./scripts/replay_public_dataset.py) | 公开数据集单前端共享四后端可复现回放、决策核对与官方评测脚本 | 已验证 |
 | [`scripts/eval_sim_benchmark.py`](./scripts/eval_sim_benchmark.py) | Phase 3 无 SE(3) 对齐全局 4 区、1 s RPE、`max_gt_rel_jump_m`、关节行程与决策审计脚本 | 已验证 |
 | [`.gitignore`](./.gitignore) / [`.gitattributes`](./.gitattributes) | 仓库卫生规则与 LF 换行保障 | 生效中 |
-| [`ros2_ws/src/FAST_LIO_ROS2/`](./ros2_ws/src/FAST_LIO_ROS2/) | 定制版 FAST-LIO2 前端（重力对齐 + Mid-360 `offset_time` + `deskew_enable` + `rosPoseCovariance` + REP-105 TF） | 5/5 GTest PASS |
-| [`ros2_ws/src/rtk_slam_backend/`](./ros2_ws/src/rtk_slam_backend/) | 自研 GTSAM 4.2 鲁棒 RTK-SLAM 因子图后端（空间抽稀 4-DoF 初始化、锁外拼接 `/rtk_slam/map_cloud`、`rtk_decisions.csv`、快照导出与节点集成测试） | 14/14 唯一测试 PASS |
-| [`ros2_ws/src/rtk_sim_degrader/`](./ros2_ws/src/rtk_sim_degrader/) | 可控 4 区 + `quality_transitions`（Fix/Float/Single/假固定解/隧道）RTK 退化仿真节点 | 4/4 Pytest PASS |
-| [`ros2_ws/src/quadruped_sim_bringup/`](./ros2_ws/src/quadruped_sim_bringup/) | 共享传感架 `rtk_rig.xacro` + `wheeled_proxy` / 12-DOF 足式 `champ_go2` 仿真与 4 区校园世界 | 四轮闭环与足式主要退化段已验证 |
+| [`ros2_ws/src/FAST_LIO_ROS2/`](./ros2_ws/src/FAST_LIO_ROS2/) | 定制 FAST-LIO2 前端，含可选静止 IMU 初始化与 REP-105 TF | 6/6 GTest PASS |
+| [`ros2_ws/src/rtk_slam_backend/`](./ros2_ws/src/rtk_slam_backend/) | GTSAM RTK 后端，含启动共识、异步回环与离线轨迹插值 | 16/16 唯一测试 PASS |
+| [`ros2_ws/src/rtk_sim_degrader/`](./ros2_ws/src/rtk_sim_degrader/) | 四区与隧道出口压力剧本 RTK 退化器 | 5/5 Pytest PASS |
+| [`ros2_ws/src/quadruped_sim_bringup/`](./ros2_ws/src/quadruped_sim_bringup/) | 两载体 Gazebo 仿真与可选 SLAM TF 巡航 | 四轮 SLAM 闭环实跑完成 9/9 |
 | [`configs/rtk_slam_dataset.yaml`](./configs/rtk_slam_dataset.yaml) | `rtk-slam-dataset` 冻结配置文件（双公开序列实测通过） | 已冻结验证 |
 | [`configs/sim_degrader_4zone.yaml`](./configs/sim_degrader_4zone.yaml) | 仿真 4 区 + 可选 Float/Single 切换 RTK 退化剧本配置 | 生效中 |
+| [`configs/sim_degrader_recapture.yaml`](./configs/sim_degrader_recapture.yaml) | 隧道失锁后西出口注入 `1.5 m` 偏置的专项仿真 | 单测已通过 |
 | [`configs/sim_quadruped.yaml`](./configs/sim_quadruped.yaml) | 四轮和足式 Gazebo 共用的算法栈配置 | 已验证 |
 | [`results/phase2_dataset_benchmark.md`](./results/phase2_dataset_benchmark.md) / [`phase2_dataset_metrics.json`](./results/phase2_dataset_metrics.json) | Phase 2 双公开序列可复现评测报告与 SHA-256 溯源指标 | 已通过全部门禁 |
 | [`results/phase3_sim_benchmark.md`](./results/phase3_sim_benchmark.md) / [`phase3_sim_metrics.json`](./results/phase3_sim_metrics.json) / [`phase3_champ_go2_metrics.json`](./results/phase3_champ_go2_metrics.json) | Phase 3 两载体评测报告、原始指标和复算命令 | 两个 JSON 均通过逐字节复算 |
@@ -91,6 +94,8 @@
 ---
 
 ## 6. 下一步行动
+
+优先隔离 Stadtgarten 的 2 cm 离线回退，在同一路前端输入下对照回环候选和图更新。重捕获实验复用 `configs/sim_degrader_recapture.yaml`，以真 Fix 恢复时延和全局 RMSE 判断改动。四轮西北角转向有两次实跑及短程控制诊断，可据此复验闭环重复性。记录位于 `data/validation_audit/`。
 
 按 D-13 收口后，若后续重启足式全闭环验证，先用现有 8° 场景验收 Go2 上下坡，再从原起点录制四区全程并复算。原步态、抬脚高度、机身俯仰和延长支撑时长四组短跑均停在坡口附近，诊断归档在 `data/champ_go2/ramp_diagnostics/`。公开复验的 manifest 与轨迹在 `data/validation_final/`。
 
@@ -115,6 +120,8 @@ Phase 4 从首款真机的离线回放开始。取得实际安装参数和驱动
 ---
 
 ## 7. 变更日志
+
+- **2026-12-01 (16)**：按 D-14 落地回环门控与异步配准、关键帧点云按需解码、静止 IMU 启动选项、RTK 启动内点筛选和稠密轨迹插值，新增出口假 Fix 剧本及 SLAM TF 巡航。`ee43794` 34 项测试通过，冻结数据、Go2 回放与四轮实跑结果已归档，保留未达标项。
 
 - **2026-12-01 (15)**：以终审修复后的同一后端重放两条公开序列，保持配置与输入 SHA-256 一致，归档了 `0.225 m` 和 `0.082 m` 的离线控制点 RMSE。复算两组 Phase 3 JSON 并核对所有消融的 RTK 时间戳。复现 Go2 坡口停滞，按 D-13 将足式上下坡及全闭环列为待补。瘦身包在 WSL2 Windows 挂载盘以 Windows 目录移动接口防并发覆盖，含回归共 30 个独立测试通过。
 
