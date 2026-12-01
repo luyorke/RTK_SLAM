@@ -8,11 +8,19 @@ namespace rtk_slam {
 
 GlobalInitializer::GlobalInitializer(const InitConfig& config) : config_(config) {}
 
-void GlobalInitializer::addSample(const gtsam::Pose3& T_odom_imu, const Eigen::Vector3d& rtk_enu) {
+bool GlobalInitializer::addSample(const gtsam::Pose3& T_odom_imu, const Eigen::Vector3d& rtk_enu) {
+  if (!samples_.empty() && config_.min_sample_spacing_m > 0.0) {
+    const double step_xy =
+        (T_odom_imu.translation() - samples_.back().T_odom_imu.translation()).head<2>().norm();
+    if (step_xy < config_.min_sample_spacing_m) {
+      return false;
+    }
+  }
   samples_.push_back(InitSample{T_odom_imu, rtk_enu});
   while (samples_.size() > config_.max_window_samples) {
     samples_.pop_front();
   }
+  return true;
 }
 
 double GlobalInitializer::travelDistance() const {

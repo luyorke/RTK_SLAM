@@ -6,6 +6,7 @@ with optional bag-level RTK quality, gate decisions and joint motion.
 """
 
 import argparse
+from contextlib import closing
 import json
 import csv
 import sqlite3
@@ -57,7 +58,7 @@ def bag_observations(db3, gt_path, cfg, decision_path):
     if not db_files:
         raise FileNotFoundError(f"No .db3 files found in {db3}")
     for db_file in db_files:
-        with sqlite3.connect(f"{db_file.resolve().as_uri()}?mode=ro&immutable=1", uri=True) as conn:
+        with closing(sqlite3.connect(f"{db_file.resolve().as_uri()}?mode=ro&immutable=1", uri=True)) as conn:
             def samples(topic):
                 return conn.execute("SELECT data FROM messages JOIN topics ON topics.id=messages.topic_id "
                                     "WHERE topics.name=? ORDER BY messages.timestamp", (topic,))
@@ -153,7 +154,22 @@ def evaluate_run(run_dir: Path, gt_path: Path, degrader_cfg: dict) -> dict:
                 "max": float(np.max(za)),
             }
 
-        # Frame-to-frame jump check (excess step over 2.5 m/s * dt)
+        # Frame-to-frame jump checks:
+        # 1) max_gt_rel_jump_m: true non-physical jump relative to matched GT displacement
+        # 2) max_excess_step: legacy bound above 2.5 m/s * dt
+        max_gt_rel_jump_m = 0.0
+        for k in range(1, len(matched)):
+            a_prev, a_cur = matched[k - 1], matched[k]
+            dt = ts[a_cur] - ts[a_prev]
+            if dt <= 1e-6 or dt > 0.5:
+                continue
+            u_prev, u_cur = gt_indices[k - 1], gt_indices[k]
+            d_est = pos_world[a_cur] - pos_world[a_prev]
+            d_gt = gt_pos[u_cur] - gt_pos[u_prev]
+            rel_jump = float(np.linalg.norm(d_est - d_gt))
+            if rel_jump > max_gt_rel_jump_m:
+                max_gt_rel_jump_m = rel_jump
+
         max_excess_step = 0.0
         for i in range(1, len(ts)):
             dt = ts[i] - ts[i - 1]
@@ -171,6 +187,7 @@ def evaluate_run(run_dir: Path, gt_path: Path, degrader_cfg: dict) -> dict:
             "rpe_translation_1s_rmse_m": float(np.sqrt(np.mean(np.square(rpe)))) if rpe else None,
             "rpe_pairs_1s": len(rpe),
             "max_3d": float(np.max(arr)),
+            "max_gt_rel_jump_m": max_gt_rel_jump_m,
             "max_excess_step": max_excess_step,
             "zones": zone_stats,
         }
@@ -207,7 +224,8 @@ def main():
             m = metrics[kind]
             print(
                 f"  {kind:7s}: overall RMSE={m['rmse_3d']:.4f} m "
-                f"(max={m['max_3d']:.4f} m, max_excess_step={m['max_excess_step']:.4f} m, n={m['n']})"
+                f"(max={m['max_3d']:.4f} m, max_gt_rel_jump={m['max_gt_rel_jump_m']:.4f} m, "
+                f"max_excess_step={m['max_excess_step']:.4f} m, n={m['n']})"
             )
             for zn, zm in sorted(m["zones"].items()):
                 print(f"    - {zn:28s}: RMSE={zm['rmse']:.4f} m, max={zm['max']:.4f} m (n={zm['n']})")

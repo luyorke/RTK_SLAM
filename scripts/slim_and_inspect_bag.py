@@ -2,14 +2,17 @@
 """Filter all SQLite files in a closed ROS 2 bag and atomically publish a Humble bag."""
 
 import argparse
+import base64
 from collections import Counter
 from contextlib import closing
 import ctypes
+import errno
 import os
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import shutil
 import sqlite3
 import struct
+import subprocess
 import sys
 import tempfile
 
@@ -19,13 +22,43 @@ import yaml
 KEEP_TOPICS_DEFAULT = {"/livox/points", "/livox/imu", "/gnss/fix"}
 
 
+def _publish_drvfs_directory(stage, output):
+    paths = [subprocess.check_output(["wslpath", "-w", str(path)], text=True).rstrip("\r\n")
+             for path in (stage, output)]
+    for path in map(PureWindowsPath, paths):
+        if len(path.drive) != 2 or any(part.endswith((" ", ".")) for part in path.parts[1:]):
+            raise OSError(errno.EINVAL, "Expected a Windows drive path for atomic publication", str(output))
+
+    # Windows Directory.Move rejects an existing destination, including an empty directory.
+    source, target = (base64.b64encode(path.encode("utf-8")).decode("ascii") for path in paths)
+    command = ("[Console]::OutputEncoding = [Text.Encoding]::UTF8; "
+               f"$source = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{source}')); "
+               f"$target = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{target}')); "
+               "try { [System.IO.Directory]::Move($source, $target) } "
+               "catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }")
+    encoded = base64.b64encode(command.encode("utf-16-le")).decode("ascii")
+    result = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded],
+                            capture_output=True, text=True, errors="replace")
+    if result.returncode:
+        if os.path.lexists(output):
+            raise FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST), str(output))
+        raise OSError(errno.EIO, result.stderr.strip() or "Windows directory move failed", str(output))
+
+
 def _publish_directory(stage, output):
     if os.name == "nt":
         os.rename(stage, output)  # Windows refuses even an existing empty directory.
     elif sys.platform.startswith("linux"):
         libc = ctypes.CDLL(None, use_errno=True)
+        libc.renameat2.argtypes = [
+            ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint
+        ]
+        libc.renameat2.restype = ctypes.c_int
         if libc.renameat2(-100, os.fsencode(stage), -100, os.fsencode(output), 1) != 0:
             error = ctypes.get_errno()
+            if error in (errno.EINVAL, errno.ENOSYS, errno.EOPNOTSUPP) and os.getenv("WSL_DISTRO_NAME"):
+                _publish_drvfs_directory(stage, output)
+                return
             raise OSError(error, os.strerror(error), str(output))
     else:
         raise OSError("Atomic no-replace directory publication requires Linux or Windows")
@@ -156,7 +189,8 @@ def slim_sqlite_bag(input_dir: Path, output_dir: Path, keep_topics: set[str], *,
                 ends.append(end)
             files.append({"path": name, "message_count": sum(counts.values()), **_period(start, end)})
             print(f"[SLIM] {name}: kept {sum(counts.values())} messages", flush=True)
-        if (all_counts != Counter(declared) or sum(all_counts.values()) != info["message_count"]
+        expected_positive = Counter({k: v for k, v in declared.items() if v > 0})
+        if (all_counts != expected_positive or sum(all_counts.values()) != info["message_count"]
                 or set(retained) != keep_topics):
             raise ValueError("Source counts or topic declarations differ from manifest")
         info["topics_with_message_count"] = []

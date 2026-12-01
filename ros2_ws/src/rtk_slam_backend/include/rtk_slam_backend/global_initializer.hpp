@@ -12,6 +12,7 @@ struct InitConfig {
   double min_travel_m = 3.0;
   size_t min_samples = 10;
   size_t max_window_samples = 80;
+  double min_sample_spacing_m = 0.10;
   double max_rmse_xy = 0.15;
   Eigen::Vector3d lever_arm_imu = Eigen::Vector3d::Zero();
 };
@@ -25,7 +26,7 @@ class GlobalInitializer {
  public:
   explicit GlobalInitializer(const InitConfig& config = InitConfig());
 
-  void addSample(const gtsam::Pose3& T_odom_imu, const Eigen::Vector3d& rtk_enu);
+  bool addSample(const gtsam::Pose3& T_odom_imu, const Eigen::Vector3d& rtk_enu);
   std::optional<gtsam::Pose3> tryInitialize();
   size_t sampleCount() const { return samples_.size(); }
   double travelDistance() const;

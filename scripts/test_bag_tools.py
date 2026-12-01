@@ -1,4 +1,6 @@
+import ctypes
 import hashlib
+import os
 import sqlite3
 import tempfile
 import unittest
@@ -76,6 +78,50 @@ class BagTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             slim.slim_sqlite_bag(self.src, self.dst, {"/keep"}, delete_input=True)
         self.assertEqual(len(list(self.src.iterdir())), 4)
+
+    def test_zero_message_declared_topic(self):
+        # Real-robot bags commonly declare a topic with 0 messages in metadata.yaml.
+        meta = yaml.safe_load(self.meta.read_text())
+        meta["rosbag2_bagfile_information"]["topics_with_message_count"].append({
+            "topic_metadata": {"name": "/empty", "type": "Msg",
+                               "serialization_format": "cdr", "offered_qos_profiles": ""},
+            "message_count": 0,
+        })
+        self.meta.write_text(yaml.safe_dump(meta))
+        slim.slim_sqlite_bag(self.src, self.dst, {"/keep"})
+        self.assertTrue((self.dst / "metadata.yaml").exists())
+
+    @unittest.skipUnless(os.getenv("WSL_DISTRO_NAME") and __file__.startswith("/mnt/"),
+                         "requires WSL with the project on a Windows drive")
+    def test_drvfs_publication_preserves_concurrently_created_destination(self):
+        with tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parents[1]) as temp:
+            stage = Path(temp) / "stage"
+            target = Path(temp) / "录制 '’ output"
+            stage.mkdir()
+            payload = stage / "bag.db3"
+            payload.touch()
+            libc = ctypes.CDLL(None, use_errno=True)
+            renameat2 = libc.renameat2
+
+            def create_destination_after_renameat2(*args):
+                result = renameat2(*args)
+                error = ctypes.get_errno()
+                target.mkdir()
+                ctypes.set_errno(error)
+                return result
+
+            with patch.object(libc, "renameat2", side_effect=create_destination_after_renameat2), \
+                 patch.object(slim.ctypes, "CDLL", return_value=libc), \
+                 patch.object(slim.os.path, "lexists", return_value=False):
+                with self.assertRaises(OSError):
+                    slim._publish_directory(stage, target)
+            self.assertEqual(list(target.iterdir()), [])
+            self.assertTrue(payload.is_file())
+
+            target.rmdir()
+            slim._publish_directory(stage, target)
+            self.assertTrue((target / payload.name).is_file())
+            self.assertFalse(stage.exists())
 
 
 class DownloadTests(unittest.TestCase):

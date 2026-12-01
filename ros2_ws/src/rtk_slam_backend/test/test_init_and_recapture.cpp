@@ -71,6 +71,41 @@ TEST(InitAndRecaptureTest, FourDofInitPreservesGravity) {
   EXPECT_FALSE(bad_init.tryInitialize().has_value());
 }
 
+TEST(InitAndRecaptureTest, SlowWalkTenHzNoLivelock) {
+  // Quadruped walking slowly (0.10 m/s) with 10 Hz RTK -> 0.01 m between fixes.
+  // A naive 80-sample FIFO spans only 0.80 m and livelocks forever; spatial decimation
+  // must allow 4-DoF initialization once cumulative displacement reaches min_travel_m.
+  InitConfig cfg;
+  cfg.min_travel_m = 3.0;
+  cfg.min_samples = 10;
+  cfg.max_window_samples = 80;
+  cfg.max_rmse_xy = 0.15;
+  cfg.lever_arm_imu = Eigen::Vector3d(0.10, 0.0, 0.30);
+
+  GlobalInitializer init(cfg);
+  const double true_yaw = -0.65;
+  const gtsam::Pose3 T_map_odom_gt(gtsam::Rot3::Rz(true_yaw), gtsam::Point3(-4.0, 7.5, 1.2));
+
+  std::optional<gtsam::Pose3> result;
+  for (int i = 0; i < 400; ++i) {
+    const double s = 0.01 * static_cast<double>(i);  // 0.00 m .. 3.99 m
+    const gtsam::Pose3 T_odom_imu(gtsam::Rot3::Identity(), gtsam::Point3(s, 0.05 * std::sin(s), 0.35));
+    const gtsam::Pose3 T_map_imu = T_map_odom_gt.compose(T_odom_imu);
+    const Eigen::Vector3d rtk_enu =
+        T_map_imu.translation() + T_map_imu.rotation().matrix() * cfg.lever_arm_imu;
+    init.addSample(T_odom_imu, rtk_enu);
+    result = init.tryInitialize();
+    if (result.has_value()) {
+      break;
+    }
+  }
+  ASSERT_TRUE(result.has_value());
+  const gtsam::Vector3 ypr = result->rotation().ypr();
+  const double yaw_err = std::atan2(std::sin(ypr(0) - true_yaw), std::cos(ypr(0) - true_yaw));
+  EXPECT_LT(std::fabs(yaw_err), 0.5 * M_PI / 180.0);
+  EXPECT_LT((result->translation().head<2>() - T_map_odom_gt.translation().head<2>()).norm(), 0.03);
+}
+
 TEST(InitAndRecaptureTest, Layer2BlocksSingleMultipathJump) {
   RecaptureConfig cfg;
   cfg.lever_arm_imu = Eigen::Vector3d(0.15, 0.0, 0.35);
