@@ -60,6 +60,13 @@ def stop_process(process):
             raise RuntimeError(f"Timed out finalizing {process.args[0]}")
 
 
+def sensor_topics(cfg):
+    front = cfg["fast_lio"]["ros__parameters"].get("common", {})
+    backend = cfg["rtk_slam_backend"]["ros__parameters"].get("topics", {})
+    return (front.get("lid_topic", "/livox/lidar"), front.get("imu_topic", "/livox/imu"),
+            backend.get("gnss_fix", "/gnss/fix"), backend.get("lio_odom", "/lio/odom"))
+
+
 def replay(args, cfg, frontend, backend, manifest):
     output = args.out
     processes = []
@@ -81,7 +88,9 @@ def replay(args, cfg, frontend, backend, manifest):
         if any(n != monitor.get_name() for n in monitor.get_node_names()):
             raise RuntimeError("Use a free ROS_DOMAIN_ID for this replay")
         front_cfg = output / "front.yaml"
-        cfg["fast_lio"]["ros__parameters"]["use_sim_time"] = True
+        front_params = cfg["fast_lio"]["ros__parameters"]
+        lidar, imu, gnss, odom = sensor_topics(cfg)
+        front_params["use_sim_time"] = True
         front_cfg.write_text(yaml.safe_dump({"fast_lio": cfg["fast_lio"]}))
         start([frontend, "--ros-args", "-r", "__node:=fast_lio", "--params-file", front_cfg],
               output / "front.log")
@@ -101,17 +110,17 @@ def replay(args, cfg, frontend, backend, manifest):
             start(cmd, run / "node.log")
         nodes = processes.copy()
         deadline = time.monotonic() + 45
-        while (monitor.count_subscribers("/gnss/fix") < len(args.methods) or
-               monitor.count_subscribers("/livox/points") < 1 or
-               monitor.count_subscribers("/livox/imu") < 1 or
-               monitor.count_subscribers("/lio/odom") < len(args.methods)):
+        while (monitor.count_subscribers(gnss) < len(args.methods) or
+               monitor.count_subscribers(lidar) < 1 or
+               monitor.count_subscribers(imu) < 1 or
+               monitor.count_subscribers(odom) < len(args.methods)):
             check_nodes()
             if time.monotonic() > deadline:
                 raise RuntimeError("Sensor subscriptions did not become ready")
             rclpy.spin_once(monitor, timeout_sec=0.2)
 
         cmd = ["ros2", "bag", "play", str(args.bag), "--clock", "100", "--rate", str(args.rate),
-               "--delay", "2", "--topics", "/livox/points", "/livox/imu", "/gnss/fix"]
+               "--delay", "2", "--topics", lidar, imu, gnss]
         manifest["play_command"] = cmd
         (output / "manifest.json").write_text(json.dumps(manifest, indent=2))
         player = start(cmd, output / "bag.log")
@@ -144,18 +153,19 @@ def replay(args, cfg, frontend, backend, manifest):
             raise RuntimeError(f"Node finalization failed with {proc.returncode}")
 
 
-def score(args, meta):
+def score(args, meta, cfg):
     sys.path.insert(0, str(args.evaluator / "eval"))
     official = importlib.import_module("eval")
     truth = official.read_ground_truth(str(official.GT_DIR / f"{args.seq}.csv"))
     rows = [dict(point_id=p["id"], timestamp=p["timestamp"]) for p in truth]
     by_id = {p["id"]: p for p in truth}
     counts = {t["topic_metadata"]["name"]: t["message_count"] for t in meta["topics_with_message_count"]}
+    lidar, _, gnss, _ = sensor_topics(cfg)
     fix_stamps = []
     for path in meta["relative_file_paths"]:
         with sqlite3.connect((args.bag / path).as_uri() + "?mode=ro", uri=True) as db:
             for (data,) in db.execute(
-                "SELECT data FROM messages WHERE topic_id=(SELECT id FROM topics WHERE name='/gnss/fix')"
+                "SELECT data FROM messages WHERE topic_id=(SELECT id FROM topics WHERE name=?)", (gnss,)
             ):
                 stamp = deserialize_message(data, NavSatFix).header.stamp
                 fix_stamps.append(stamp.sec + stamp.nanosec * 1e-9)
@@ -167,7 +177,7 @@ def score(args, meta):
         origin = json.loads((run / "enu_origin.json").read_text())
         with (run / "rtk_decisions.csv").open() as f:
             decisions = list(csv.DictReader(f))
-        if (len(decisions) != counts["/gnss/fix"] or len(decisions) != len(fix_stamps) or
+        if (len(decisions) != counts[gnss] or len(decisions) != len(fix_stamps) or
                 not np.allclose(sorted(float(d["stamp"]) for d in decisions), fix_stamps,
                                 rtol=0, atol=1e-6)):
             raise ValueError(f"{method}: decision timestamps differ from input GNSS messages")
@@ -177,8 +187,8 @@ def score(args, meta):
             ts = np.loadtxt(traj, usecols=0)
             if not np.all(np.diff(ts) > 0) or abs(ts[-1] - end) > 1:
                 raise ValueError(f"{method}/{kind}: incomplete or nonmonotonic trajectory (end {ts[-1]}, bag {end})")
-            if kind == "offline" and len(ts) < 0.99 * counts["/livox/points"]:
-                raise ValueError(f"{method}: only {len(ts)} outputs for {counts['/livox/points']} scans")
+            if kind == "offline" and len(ts) < 0.99 * counts[lidar]:
+                raise ValueError(f"{method}: only {len(ts)} outputs for {counts[lidar]} scans")
             assoc = official.evaluate_trajectory(traj, rows, by_id, origin)
             if not assoc:
                 raise ValueError(f"{method}/{kind}: no matching checkpoints")
@@ -227,8 +237,9 @@ def main():
                 "bag_sha256": {f: sha256(args.bag / f) for f in meta["relative_file_paths"]},
                 "ros_domain": os.getenv("ROS_DOMAIN_ID", "0")}
     (args.out / "manifest.json").write_text(json.dumps(manifest, indent=2))
-    replay(args, yaml.safe_load(args.config.read_text()), frontend, backend, manifest)
-    manifest["metrics"] = score(args, meta)
+    cfg = yaml.safe_load(args.config.read_text())
+    replay(args, cfg, frontend, backend, manifest)
+    manifest["metrics"] = score(args, meta, cfg)
     (args.out / "manifest.json").write_text(json.dumps(manifest, indent=2))
     print(json.dumps(manifest["metrics"], indent=2))
 

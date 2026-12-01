@@ -12,6 +12,14 @@
 #include "fast_lio_utils.hpp"
 #include "preprocess.h"
 
+TEST(FastLioCustomizationTest, StaticImuWindowRejectsMotion) {
+  const Eigen::Vector3d quiet_accel_variance = Eigen::Vector3d::Constant(0.001);
+  const Eigen::Vector3d quiet_gyro_variance = Eigen::Vector3d::Constant(0.00001);
+  EXPECT_TRUE(fast_lio::isStaticImuWindow(9.81, quiet_accel_variance, 0.008, quiet_gyro_variance));
+  EXPECT_FALSE(fast_lio::isStaticImuWindow(9.81, quiet_accel_variance, 0.1, quiet_gyro_variance));
+  EXPECT_FALSE(fast_lio::isStaticImuWindow(9.81, Eigen::Vector3d::Ones(), 0.008, quiet_gyro_variance));
+}
+
 TEST(FastLioCustomizationTest, PoseCovarianceUsesWorldPositionAndFixedRotationAxes) {
   Eigen::Matrix<double, 6, 6> local = Eigen::Matrix<double, 6, 6>::Zero();
   local.diagonal() << 1, 2, 3, 4, 5, 6;

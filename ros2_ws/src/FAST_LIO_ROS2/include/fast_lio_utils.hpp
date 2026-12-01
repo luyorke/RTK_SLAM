@@ -7,6 +7,14 @@
 
 namespace fast_lio {
 
+inline bool isStaticImuWindow(double accel_norm, const Eigen::Vector3d& accel_variance,
+                              double gyro_norm, const Eigen::Vector3d& gyro_variance) {
+  const double accel_std_limit = 0.03 * accel_norm;
+  return accel_norm > 1e-6 && std::isfinite(accel_norm) &&
+      accel_variance.sum() <= accel_std_limit * accel_std_limit &&
+      gyro_norm * gyro_norm + gyro_variance.sum() <= 0.05 * 0.05;
+}
+
 // IKFoM uses world-frame position increments and body-frame rotation increments.
 // ROS expresses small rotation errors about fixed axes of the odometry frame.
 inline Eigen::Matrix<double, 6, 6> rosPoseCovariance(

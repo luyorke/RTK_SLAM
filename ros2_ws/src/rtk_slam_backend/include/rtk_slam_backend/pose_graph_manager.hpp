@@ -31,6 +31,7 @@ struct KeyframeRecord {
   size_t id = 0;
   double stamp = 0.0;
   gtsam::Pose3 T_odom_imu = gtsam::Pose3::Identity();
+  double travel_m = 0.0;
 };
 
 struct DenseOdomEntry {
@@ -82,6 +83,8 @@ class PoseGraphManager {
   gtsam::Pose3 keyframeEstimate(size_t kf_id) const;
   Eigen::Matrix<double, 6, 6> marginalCovariance(size_t kf_id) const;
   size_t keyframeCount() const { return keyframes_.size(); }
+  bool hasLoopSeparation(size_t from, size_t to, double min_time_s,
+                         size_t min_gap, double min_travel_m) const;
   const std::vector<KeyframeRecord>& keyframes() const { return keyframes_; }
   const std::vector<DenseOdomEntry>& denseOdomHistory() const { return dense_history_; }
   bool isInitialPriorRemoved() const { return initial_prior_removed_; }

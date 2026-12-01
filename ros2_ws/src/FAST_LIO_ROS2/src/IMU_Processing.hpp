@@ -60,6 +60,7 @@ class ImuProcess
   double first_lidar_time;
   bool deskew_enable = true;
   double imu_acc_scale = 0.0;
+  double init_static_duration_s = 0.0;
   bool runtime_pos_log = false;
 
  private:
@@ -79,7 +80,7 @@ class ImuProcess
   V3D angvel_last;
   V3D acc_s_last;
   double start_timestamp_;
-  double last_lidar_end_time_;
+  double last_lidar_end_time_ = 0.0;
   int    init_iter_num = 1;
   bool   b_first_frame_ = true;
   bool   imu_need_init_ = true;
@@ -169,6 +170,9 @@ void ImuProcess::IMU_init(const MeasureGroup &meas, esekfom::esekf<state_ikfom, 
     Reset();
     N = 1;
     b_first_frame_ = false;
+    cov_acc.setZero();
+    cov_gyr.setZero();
+    start_timestamp_ = get_time_sec(meas.imu.front()->header.stamp);
     const auto &imu_acc = meas.imu.front()->linear_acceleration;
     const auto &gyr_acc = meas.imu.front()->angular_velocity;
     mean_acc << imu_acc.x, imu_acc.y, imu_acc.z;
@@ -183,11 +187,12 @@ void ImuProcess::IMU_init(const MeasureGroup &meas, esekfom::esekf<state_ikfom, 
     cur_acc << imu_acc.x, imu_acc.y, imu_acc.z;
     cur_gyr << gyr_acc.x, gyr_acc.y, gyr_acc.z;
 
-    mean_acc      += (cur_acc - mean_acc) / N;
-    mean_gyr      += (cur_gyr - mean_gyr) / N;
-
-    cov_acc = cov_acc * (N - 1.0) / N + (cur_acc - mean_acc).cwiseProduct(cur_acc - mean_acc) * (N - 1.0) / (N * N);
-    cov_gyr = cov_gyr * (N - 1.0) / N + (cur_gyr - mean_gyr).cwiseProduct(cur_gyr - mean_gyr) * (N - 1.0) / (N * N);
+    const V3D acc_delta = cur_acc - mean_acc;
+    const V3D gyr_delta = cur_gyr - mean_gyr;
+    mean_acc += acc_delta / N;
+    mean_gyr += gyr_delta / N;
+    cov_acc = (cov_acc * (N - 1.0) + acc_delta.cwiseProduct(cur_acc - mean_acc)) / N;
+    cov_gyr = (cov_gyr * (N - 1.0) + gyr_delta.cwiseProduct(cur_gyr - mean_gyr)) / N;
 
     // cout<<"acc norm: "<<cur_acc.norm()<<" "<<mean_acc.norm()<<endl;
 
@@ -372,8 +377,17 @@ void ImuProcess::Process(const MeasureGroup &meas,  esekfom::esekf<state_ikfom, 
     state_ikfom imu_state = kf_state.get_x();
     if (init_iter_num > MAX_INI_COUNT)
     {
-      cov_acc *= pow(G_m_s2 / mean_acc.norm(), 2);
+      if (init_static_duration_s > 0.0) {
+        if (!fast_lio::isStaticImuWindow(mean_acc.norm(), cov_acc, mean_gyr.norm(), cov_gyr)) {
+          b_first_frame_ = true;
+          return;
+        }
+        if (get_time_sec(last_imu_->header.stamp) - start_timestamp_ < init_static_duration_s) {
+          return;
+        }
+      }
       imu_need_init_ = false;
+      last_lidar_end_time_ = meas.lidar_end_time;
 
       cov_acc = cov_acc_scale;
       cov_gyr = cov_gyr_scale;

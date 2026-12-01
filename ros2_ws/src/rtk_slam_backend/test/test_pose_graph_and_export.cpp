@@ -13,6 +13,45 @@
 using namespace rtk_slam;
 namespace fs = std::filesystem;
 
+TEST(PoseGraphAndExportTest, LoopRequiresSeparationInPathAndKeyframes) {
+  PoseGraphManager pg;
+  for (int i = 0; i <= 10; ++i) {
+    const auto pose = gtsam::Pose3(gtsam::Rot3(), gtsam::Point3(i, 0, 0));
+    pg.addPreInitKeyframe(i * 10.0, pose);
+  }
+  pg.initializeGraph(gtsam::Pose3::Identity());
+  for (int i = 9; i >= 0; --i) {
+    pg.addKeyframe(200.0 - i * 10.0, gtsam::Pose3(gtsam::Rot3(), gtsam::Point3(i, 0, 0)));
+  }
+  EXPECT_FALSE(pg.hasLoopSeparation(9, 20, 30.0, 5, 15.0));
+  EXPECT_FALSE(pg.hasLoopSeparation(0, 20, 30.0, 21, 15.0));
+  EXPECT_TRUE(pg.hasLoopSeparation(0, 20, 30.0, 5, 15.0));
+}
+
+TEST(PoseGraphAndExportTest, OfflineCorrectionInterpolatesBetweenKeyframes) {
+  auto pose = [](double x) { return gtsam::Pose3(gtsam::Rot3(), gtsam::Point3(x, 0, 0)); };
+  const std::vector<KeyframeRecord> keyframes{{0, 0.0, pose(0)}, {1, 2.0, pose(2)}};
+  const std::vector<DenseOdomEntry> frames{
+      {0.0, pose(0), 0}, {1.0, pose(1), 0}, {2.0, pose(2), 1}, {3.0, pose(3), 1}};
+  gtsam::Values estimates;
+  estimates.insert(gtsam::Symbol('x', 0), pose(0));
+  estimates.insert(gtsam::Symbol('x', 1), pose(4));
+  const auto dir = fs::temp_directory_path() / "rtk_slam_interpolated_export";
+  ASSERT_TRUE(TrajectoryExporter::writeOfflineTrajectory(
+      dir.string(), frames, estimates, keyframes, gtsam::Pose3::Identity()));
+  std::ifstream output(dir / "traj_offline.txt");
+  for (const double expected_x : {0., 2., 4., 5.}) {
+    std::string line;
+    ASSERT_TRUE(static_cast<bool>(std::getline(output, line)));
+    std::istringstream fields(line);
+    double stamp, x;
+    ASSERT_TRUE(static_cast<bool>(fields >> stamp >> x));
+    EXPECT_NEAR(x, expected_x, 1e-8);
+  }
+  fs::remove(dir / "traj_offline.txt");
+  fs::remove(dir);
+}
+
 TEST(PoseGraphAndExportTest, RepeatedStationaryFixesKeepYawAnchor) {
   PoseGraphManager pg;
   pg.addPreInitKeyframe(0.0, gtsam::Pose3::Identity());

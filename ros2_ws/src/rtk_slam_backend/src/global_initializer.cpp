@@ -1,7 +1,9 @@
 #include "rtk_slam_backend/global_initializer.hpp"
 
+#include <Eigen/Geometry>
 #include <algorithm>
 #include <cmath>
+#include <numeric>
 #include <vector>
 
 namespace rtk_slam {
@@ -38,7 +40,10 @@ double GlobalInitializer::travelDistance() const {
   return max_span;
 }
 
-std::optional<gtsam::Pose3> GlobalInitializer::tryInitialize() {
+std::optional<gtsam::Pose3> GlobalInitializer::tryInitialize(std::vector<size_t>* inliers) {
+  if (inliers) {
+    inliers->clear();
+  }
   if (samples_.size() < config_.min_samples || travelDistance() < config_.min_travel_m) {
     return std::nullopt;
   }
@@ -47,61 +52,88 @@ std::optional<gtsam::Pose3> GlobalInitializer::tryInitialize() {
   std::vector<Eigen::Vector3d> ant_odom;
   ant_odom.reserve(n);
 
-  Eigen::Vector2d mean_u = Eigen::Vector2d::Zero();
-  Eigen::Vector2d mean_v = Eigen::Vector2d::Zero();
-
   for (const auto& s : samples_) {
-    const Eigen::Vector3d a =
-        s.T_odom_imu.translation() + s.T_odom_imu.rotation().matrix() * config_.lever_arm_imu;
-    ant_odom.push_back(a);
-    mean_u += a.head<2>();
-    mean_v += s.rtk_enu.head<2>();
+    ant_odom.push_back(s.T_odom_imu.transformFrom(config_.lever_arm_imu));
   }
-  mean_u /= static_cast<double>(n);
-  mean_v /= static_cast<double>(n);
+  auto fit = [&](const std::vector<size_t>& ids) -> std::optional<gtsam::Pose3> {
+    Eigen::Vector2d mean_u = Eigen::Vector2d::Zero(), mean_v = Eigen::Vector2d::Zero();
+    for (size_t i : ids) {
+      mean_u += ant_odom[i].head<2>();
+      mean_v += samples_[i].rtk_enu.head<2>();
+    }
+    mean_u /= ids.size();
+    mean_v /= ids.size();
+    double cos_acc = 0.0, sin_acc = 0.0, spread_sq = 0.0;
+    for (size_t i : ids) {
+      const Eigen::Vector2d du = ant_odom[i].head<2>() - mean_u;
+      const Eigen::Vector2d dv = samples_[i].rtk_enu.head<2>() - mean_v;
+      cos_acc += du.dot(dv);
+      sin_acc += du.x() * dv.y() - du.y() * dv.x();
+      spread_sq += du.squaredNorm();
+    }
+    if (spread_sq < 1e-4) {
+      return std::nullopt;
+    }
+    const double yaw = std::atan2(sin_acc, cos_acc);
+    const Eigen::Rotation2Dd rotation(yaw);
+    const Eigen::Vector2d t = mean_v - rotation * mean_u;
+    std::vector<double> dz;
+    double sq_err_xy = 0.0;
+    for (size_t i : ids) {
+      sq_err_xy += (rotation * ant_odom[i].head<2>() + t - samples_[i].rtk_enu.head<2>()).squaredNorm();
+      dz.push_back(samples_[i].rtk_enu.z() - ant_odom[i].z());
+    }
+    if (std::sqrt(sq_err_xy / ids.size()) > config_.max_rmse_xy) {
+      return std::nullopt;
+    }
+    auto median = dz.begin() + dz.size() / 2;
+    std::nth_element(dz.begin(), median, dz.end());
+    return gtsam::Pose3(gtsam::Rot3::Rz(yaw), gtsam::Point3(t.x(), t.y(), *median));
+  };
 
-  // Exact closed-form 2D Procrustes (proper SO(2) rotation, zero roll/pitch)
-  double cos_acc = 0.0;
-  double sin_acc = 0.0;
-  double spread_sq = 0.0;
-  for (size_t i = 0; i < n; ++i) {
-    const Eigen::Vector2d du = ant_odom[i].head<2>() - mean_u;
-    const Eigen::Vector2d dv = samples_[i].rtk_enu.head<2>() - mean_v;
-    cos_acc += du.x() * dv.x() + du.y() * dv.y();
-    sin_acc += du.x() * dv.y() - du.y() * dv.x();
-    spread_sq += du.squaredNorm();
+  std::vector<size_t> best_ids(n);
+  std::iota(best_ids.begin(), best_ids.end(), size_t{0});
+  auto result = fit(best_ids);
+  if (!result) {
+    best_ids.clear();
+    const size_t min_inliers = std::max(config_.min_samples, (3 * n + 3) / 4);
+    const double tolerance = 2.0 * config_.max_rmse_xy;
+    // The bounded initialization window is small. Enumerating pairs gives a reproducible consensus.
+    for (size_t i = 0; i < n; ++i) {
+      for (size_t j = i + 1; j < n; ++j) {
+        const Eigen::Vector2d u = ant_odom[j].head<2>() - ant_odom[i].head<2>();
+        const Eigen::Vector2d v = samples_[j].rtk_enu.head<2>() - samples_[i].rtk_enu.head<2>();
+        if (u.norm() < 0.5 * config_.min_travel_m || std::abs(u.norm() - v.norm()) > 2.0 * tolerance) {
+          continue;
+        }
+        const Eigen::Rotation2Dd rotation(std::atan2(u.x() * v.y() - u.y() * v.x(), u.dot(v)));
+        const Eigen::Vector2d t = samples_[i].rtk_enu.head<2>() - rotation * ant_odom[i].head<2>();
+        std::vector<size_t> ids;
+        for (size_t k = 0; k < n; ++k) {
+          if ((rotation * ant_odom[k].head<2>() + t - samples_[k].rtk_enu.head<2>()).norm() <= tolerance) {
+            ids.push_back(k);
+          }
+        }
+        if (ids.size() < min_inliers || ids.size() <= best_ids.size()) {
+          continue;
+        }
+        const auto first = samples_[ids.front()].T_odom_imu.translation();
+        if (std::none_of(ids.begin(), ids.end(), [&](size_t k) {
+              return (samples_[k].T_odom_imu.translation() - first).head<2>().norm() >= config_.min_travel_m;
+            })) {
+          continue;
+        }
+        if (auto refined = fit(ids)) {
+          result = refined;
+          best_ids = std::move(ids);
+        }
+      }
+    }
   }
-
-  if (spread_sq < 1e-4) {
-    return std::nullopt;
+  if (inliers && result) {
+    *inliers = std::move(best_ids);
   }
-
-  const double yaw = std::atan2(sin_acc, cos_acc);
-  const double c = std::cos(yaw);
-  const double s = std::sin(yaw);
-  Eigen::Matrix2d R2;
-  R2 << c, -s, s, c;
-
-  const Eigen::Vector2d t_xy = mean_v - R2 * mean_u;
-
-  std::vector<double> dz;
-  dz.reserve(n);
-  double sq_err_xy = 0.0;
-  for (size_t i = 0; i < n; ++i) {
-    const Eigen::Vector2d pred_xy = R2 * ant_odom[i].head<2>() + t_xy;
-    sq_err_xy += (pred_xy - samples_[i].rtk_enu.head<2>()).squaredNorm();
-    dz.push_back(samples_[i].rtk_enu.z() - ant_odom[i].z());
-  }
-
-  const double rmse_xy = std::sqrt(sq_err_xy / static_cast<double>(n));
-  if (rmse_xy > config_.max_rmse_xy) {
-    return std::nullopt;
-  }
-
-  std::nth_element(dz.begin(), dz.begin() + dz.size() / 2, dz.end());
-  const double t_z = dz[dz.size() / 2];
-
-  return gtsam::Pose3(gtsam::Rot3::Rz(yaw), gtsam::Point3(t_xy.x(), t_xy.y(), t_z));
+  return result;
 }
 
 void GlobalInitializer::reset() {

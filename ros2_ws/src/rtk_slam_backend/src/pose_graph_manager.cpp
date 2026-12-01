@@ -60,8 +60,17 @@ PoseGraphManager::PoseGraphManager(const PoseGraphConfig& config) : config_(conf
 
 size_t PoseGraphManager::addPreInitKeyframe(double stamp, const gtsam::Pose3& T_odom_imu) {
   const size_t id = keyframes_.size();
-  keyframes_.push_back(KeyframeRecord{id, stamp, T_odom_imu});
+  const double travel = id == 0 ? 0.0 : keyframes_.back().travel_m +
+      (T_odom_imu.translation() - keyframes_.back().T_odom_imu.translation()).norm();
+  keyframes_.push_back(KeyframeRecord{id, stamp, T_odom_imu, travel});
   return id;
+}
+
+bool PoseGraphManager::hasLoopSeparation(size_t from, size_t to, double min_time_s,
+                                        size_t min_gap, double min_travel_m) const {
+  return from < to && to < keyframes_.size() && to - from >= min_gap &&
+      keyframes_[to].stamp - keyframes_[from].stamp >= min_time_s &&
+      keyframes_[to].travel_m - keyframes_[from].travel_m >= min_travel_m;
 }
 
 void PoseGraphManager::recordDenseOdom(double stamp, const gtsam::Pose3& T_odom_imu) {
@@ -126,7 +135,6 @@ size_t PoseGraphManager::addKeyframe(double stamp, const gtsam::Pose3& T_odom_im
 
   const size_t id = keyframes_.size();
   const gtsam::Pose3 rel = keyframes_.back().T_odom_imu.between(T_odom_imu);
-  keyframes_.push_back(KeyframeRecord{id, stamp, T_odom_imu});
   const gtsam::Pose3 pred_map = current_estimate_.at<gtsam::Pose3>(X(id - 1)).compose(rel);
 
   gtsam::NonlinearFactorGraph new_factors;
@@ -138,6 +146,7 @@ size_t PoseGraphManager::addKeyframe(double stamp, const gtsam::Pose3& T_odom_im
 
   full_graph_.push_back(new_factors);
   isam_->update(new_factors, new_values);
+  addPreInitKeyframe(stamp, T_odom_imu);
   current_estimate_ = isam_->calculateEstimate();
   T_map_odom_ = current_estimate_.at<gtsam::Pose3>(X(id)).compose(T_odom_imu.inverse());
   return id;

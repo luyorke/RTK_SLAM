@@ -27,7 +27,7 @@ class GlobalInitializer {
   explicit GlobalInitializer(const InitConfig& config = InitConfig());
 
   bool addSample(const gtsam::Pose3& T_odom_imu, const Eigen::Vector3d& rtk_enu);
-  std::optional<gtsam::Pose3> tryInitialize();
+  std::optional<gtsam::Pose3> tryInitialize(std::vector<size_t>* inliers = nullptr);
   size_t sampleCount() const { return samples_.size(); }
   double travelDistance() const;
   void reset();

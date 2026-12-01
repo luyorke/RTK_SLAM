@@ -114,8 +114,18 @@ bool TrajectoryExporter::writeOfflineTrajectory(
     }
     const gtsam::Pose3 T_map_kf = optimized_kf_poses.at<gtsam::Pose3>(key);
     const gtsam::Pose3 T_rel = keyframes[kf_id].T_odom_imu.between(entry.T_odom_imu);
-    const gtsam::Pose3 T_map_eval = T_map_kf.compose(T_rel).compose(T_imu_eval_base);
-    writeTumLine(out, entry.stamp, T_map_eval);
+    gtsam::Pose3 map_imu = T_map_kf.compose(T_rel);
+    const gtsam::Symbol next_key('x', kf_id + 1);
+    if (kf_id + 1 < keyframes.size() && optimized_kf_poses.exists(next_key) &&
+        entry.stamp > keyframes[kf_id].stamp && entry.stamp <= keyframes[kf_id + 1].stamp) {
+      const auto& next = keyframes[kf_id + 1];
+      const double alpha = (entry.stamp - keyframes[kf_id].stamp) / (next.stamp - keyframes[kf_id].stamp);
+      const auto right = optimized_kf_poses.at<gtsam::Pose3>(next_key).compose(
+          next.T_odom_imu.between(entry.T_odom_imu));
+      map_imu = gtsam::Pose3(map_imu.rotation().slerp(alpha, right.rotation()),
+                           (1.0 - alpha) * map_imu.translation() + alpha * right.translation());
+    }
+    writeTumLine(out, entry.stamp, map_imu.compose(T_imu_eval_base));
     last_stamp = entry.stamp;
   }
   return out.good();

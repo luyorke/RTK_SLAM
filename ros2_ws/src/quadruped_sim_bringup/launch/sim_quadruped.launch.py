@@ -51,6 +51,7 @@ def robot_nodes(context, rig_dir):
         Node(package="quadruped_sim_bringup", executable="patrol_waypoints.py",
              condition=IfCondition(LaunchConfiguration("run_patrol")), output="screen",
              parameters=[{"use_sim_time": True, "linear_speed": 0.28 if legged else 1.1,
+                          "pose_source": LaunchConfiguration("pose_source"),
                           "startup_wait_s": 10.0 if legged else 3.0}]),
     ])
     return actions
@@ -66,6 +67,7 @@ def generate_launch_description():
         DeclareLaunchArgument("quality_transitions", default_value="false"),
         DeclareLaunchArgument("gt_log_path", default_value=""),
         DeclareLaunchArgument("run_patrol", default_value="true"),
+        DeclareLaunchArgument("pose_source", default_value="ground_truth", choices=["ground_truth", "slam_tf"]),
         DeclareLaunchArgument("lidar_h_samples", default_value="360"),
         IncludeLaunchDescription(PythonLaunchDescriptionSource(str(gazebo / "gzserver.launch.py")),
                                  launch_arguments={"world": str(sim / "worlds/rtk_4zone_campus.world")}.items()),

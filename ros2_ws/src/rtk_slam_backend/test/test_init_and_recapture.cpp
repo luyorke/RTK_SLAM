@@ -55,20 +55,24 @@ TEST(InitAndRecaptureTest, FourDofInitPreservesGravity) {
   EXPECT_LT((result->translation().head<2>() - T_map_odom_gt.translation().head<2>()).norm(), 0.03);
   EXPECT_LT(std::fabs(result->translation().z() - T_map_odom_gt.translation().z()), 0.06);
 
-  // Contaminated sample set with 1.5 m outlier must fail max_rmse_xy gate
-  GlobalInitializer bad_init(cfg);
+  // The first Fix and three other samples are outliers. The good cohort spans the route.
+  GlobalInitializer robust_init(cfg);
   for (int i = 0; i < 16; ++i) {
     const double s = static_cast<double>(i) * 0.3;
     const gtsam::Pose3 T_odom_imu(gtsam::Rot3::Identity(), gtsam::Point3(s, 0.0, 0.45));
     const gtsam::Pose3 T_map_imu = T_map_odom_gt.compose(T_odom_imu);
     Eigen::Vector3d rtk_enu =
         T_map_imu.translation() + T_map_imu.rotation().matrix() * cfg.lever_arm_imu;
-    if (i == 8 || i == 9) {
+    if (i == 0 || i == 5 || i == 8 || i == 9) {
       rtk_enu.x() += 1.5;
     }
-    bad_init.addSample(T_odom_imu, rtk_enu);
+    robust_init.addSample(T_odom_imu, rtk_enu);
   }
-  EXPECT_FALSE(bad_init.tryInitialize().has_value());
+  std::vector<size_t> inliers;
+  const auto robust = robust_init.tryInitialize(&inliers);
+  ASSERT_TRUE(robust.has_value());
+  EXPECT_TRUE(robust->equals(T_map_odom_gt, 1e-8));
+  EXPECT_EQ(inliers, (std::vector<size_t>{1, 2, 3, 4, 6, 7, 10, 11, 12, 13, 14, 15}));
 }
 
 TEST(InitAndRecaptureTest, SlowWalkTenHzNoLivelock) {

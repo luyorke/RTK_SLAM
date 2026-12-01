@@ -101,3 +101,15 @@ def test_quality_transition_profile_keeps_reference_route_unchanged():
         fix = transition.step(x, point, np.eye(3))
         assert fix.status == status
         assert np.allclose(np.diag(np.reshape(fix.position_covariance, (3, 3)))[:2], sigma ** 2)
+
+
+def test_recapture_profile_injects_false_fix_only_at_west_exit():
+    config = Path(__file__).resolve().parents[4] / "configs" / "sim_degrader_recapture.yaml"
+    core = RtkDegraderCore(yaml.safe_load(config.read_text(encoding="utf-8")))
+    denied = core.step(10.0, np.array([30.0, 20.0, 0.3]), np.eye(3))
+    biased = core.step(20.0, np.array([21.0, 20.0, 0.3]), np.eye(3))
+    recovered = core.step(26.0, np.array([14.0, 20.0, 0.3]), np.eye(3))
+    assert denied.status == -1
+    assert biased.status == recovered.status == 2
+    np.testing.assert_allclose(biased.injected_bias_enu, [1.5, 0.0, 0.0])
+    np.testing.assert_allclose(recovered.injected_bias_enu, np.zeros(3))

@@ -293,7 +293,6 @@ void lasermap_fov_segment()
 void standard_pcl_cbk(const sensor_msgs::msg::PointCloud2::UniquePtr msg) 
 {
     mtx_buffer.lock();
-    scan_count ++;
     double cur_time = get_time_sec(msg->header.stamp);
     double preprocess_start_time = omp_get_wtime();
     if (!is_first_lidar && cur_time < last_timestamp_lidar)
@@ -311,7 +310,8 @@ void standard_pcl_cbk(const sensor_msgs::msg::PointCloud2::UniquePtr msg)
     lidar_buffer.push_back(ptr);
     time_buffer.push_back(cur_time);
     last_timestamp_lidar = cur_time;
-    s_plot11[scan_count] = omp_get_wtime() - preprocess_start_time;
+    if (runtime_pos_log && scan_count < MAXN)
+        s_plot11[scan_count++] = omp_get_wtime() - preprocess_start_time;
     mtx_buffer.unlock();
     sig_buffer.notify_all();
 }
@@ -324,7 +324,6 @@ void livox_pcl_cbk(const livox_ros_driver2::msg::CustomMsg::UniquePtr msg)
     mtx_buffer.lock();
     double cur_time = get_time_sec(msg->header.stamp);
     double preprocess_start_time = omp_get_wtime();
-    scan_count ++;
     if (!is_first_lidar && cur_time < last_timestamp_lidar)
     {
         std::cerr << "lidar loop back, clear buffer" << std::endl;
@@ -353,7 +352,8 @@ void livox_pcl_cbk(const livox_ros_driver2::msg::CustomMsg::UniquePtr msg)
     lidar_buffer.push_back(ptr);
     time_buffer.push_back(last_timestamp_lidar);
     
-    s_plot11[scan_count] = omp_get_wtime() - preprocess_start_time;
+    if (runtime_pos_log && scan_count < MAXN)
+        s_plot11[scan_count++] = omp_get_wtime() - preprocess_start_time;
     mtx_buffer.unlock();
     sig_buffer.notify_all();
 }
@@ -681,6 +681,8 @@ void publish_path(rclcpp::Publisher<nav_msgs::msg::Path>::SharedPtr pubPath)
     jjj++;
     if (jjj % 10 == 0) 
     {
+        if (path.poses.size() == 2000)
+            path.poses.erase(path.poses.begin());
         path.poses.push_back(msg_body_pose);
         pubPath->publish(path);
     }
@@ -845,6 +847,7 @@ public:
         this->declare_parameter<int>("pcd_save.interval", -1);
         this->declare_parameter<bool>("preprocess.deskew_enable", true);
         this->declare_parameter<double>("preprocess.imu_acc_scale", 0.0);
+        this->declare_parameter<double>("preprocess.imu_init_static_duration_s", 0.0);
         this->declare_parameter<string>("frames.odom_frame", "odom");
         this->declare_parameter<string>("frames.base_frame", "base_link");
         this->declare_parameter<string>("frames.imu_frame", "imu_link");
@@ -903,6 +906,7 @@ public:
         p_pre->deskew_enable = deskew_enable;
         p_imu->deskew_enable = deskew_enable;
         p_imu->imu_acc_scale = imu_acc_scale;
+        p_imu->init_static_duration_s = this->get_parameter("preprocess.imu_init_static_duration_s").as_double();
         p_imu->runtime_pos_log = runtime_pos_log;
         if (base_imu_t.size() == 3) Base_T_wrt_IMU << VEC_FROM_ARRAY(base_imu_t);
         if (base_imu_r.size() == 9) Base_R_wrt_IMU << MAT_FROM_ARRAY(base_imu_r);
@@ -1117,7 +1121,7 @@ private:
             // if (map_pub_en) publish_map(pubLaserCloudMap_);
 
             /*** Debug variables ***/
-            if (runtime_pos_log)
+            if (runtime_pos_log && time_log_counter < MAXN)
             {
                 frame_num ++;
                 kdtree_size_end = ikdtree.size();

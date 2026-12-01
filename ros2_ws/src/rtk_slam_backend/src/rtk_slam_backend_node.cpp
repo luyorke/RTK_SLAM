@@ -41,11 +41,16 @@ namespace rtk_slam {
 
 namespace {
 
-gtsam::Pose3 odomMsgToPose3(const nav_msgs::msg::Odometry& msg) {
+std::optional<gtsam::Pose3> odomMsgToPose3(const nav_msgs::msg::Odometry& msg) {
   const auto& p = msg.pose.pose.position;
   const auto& q = msg.pose.pose.orientation;
   const Eigen::Quaterniond quat(q.w, q.x, q.y, q.z);
-  return gtsam::Pose3(gtsam::Rot3(quat.normalized()), gtsam::Point3(p.x, p.y, p.z));
+  const gtsam::Point3 point(p.x, p.y, p.z);
+  const double norm_sq = quat.squaredNorm();
+  if (!point.allFinite() || !std::isfinite(norm_sq) || norm_sq < 1e-12) {
+    return std::nullopt;
+  }
+  return gtsam::Pose3(gtsam::Rot3(quat.normalized()), point);
 }
 
 gtsam::Pose3 makePoseFromVecs(const std::vector<double>& t_vec, const std::vector<double>& r_vec) {
@@ -88,9 +93,13 @@ class RtkSlamBackendNode : public rclcpp::Node {
     tf_broadcaster_ = std::make_unique<tf2_ros::TransformBroadcaster>(*this);
     pub_global_odom_ = this->create_publisher<nav_msgs::msg::Odometry>("/rtk_slam/odom_global", 20);
     pub_map_cloud_ = this->create_publisher<sensor_msgs::msg::PointCloud2>("/rtk_slam/map_cloud", 2);
-    map_cb_group_ = this->create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
+    background_cb_group_ = this->create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
     map_timer_ = create_wall_timer(
-        std::chrono::seconds(1), [this] { publishMap(); }, map_cb_group_);
+        std::chrono::seconds(1), [this] { publishMap(); }, background_cb_group_);
+    if (enable_loop_closure_) {
+      loop_timer_ = create_wall_timer(
+          std::chrono::milliseconds(50), [this] { detectLoopClosure(); }, background_cb_group_);
+    }
 
     sub_lio_odom_ = this->create_subscription<nav_msgs::msg::Odometry>(
         topic_lio_odom_, rclcpp::QoS(100),
@@ -242,15 +251,18 @@ class RtkSlamBackendNode : public rclcpp::Node {
     // Loop closure params
     loop_search_radius_ = this->declare_parameter<double>("loop.search_radius_m", 12.0);
     loop_min_time_diff_ = this->declare_parameter<double>("loop.min_time_diff_s", 30.0);
+    loop_min_kf_gap_ = static_cast<size_t>(
+        std::max<int64_t>(0, this->declare_parameter<int>("loop.min_kf_gap", 25)));
+    loop_min_travel_m_ = this->declare_parameter<double>("loop.min_travel_dist_m", 20.0);
     loop_max_fitness_ = this->declare_parameter<double>("loop.max_fitness", 0.35);
     loop_voxel_leaf_ = this->declare_parameter<double>("loop.voxel_leaf_m", 0.3);
   }
 
-  void cloudCallback(const sensor_msgs::msg::PointCloud2::ConstSharedPtr msg) {
+  pcl::PointCloud<pcl::PointXYZI>::Ptr downsampleCloud(const sensor_msgs::msg::PointCloud2& msg) {
     pcl::PointCloud<pcl::PointXYZI>::Ptr raw(new pcl::PointCloud<pcl::PointXYZI>());
-    pcl::fromROSMsg(*msg, *raw);
+    pcl::fromROSMsg(msg, *raw);
     if (raw->empty()) {
-      return;
+      return nullptr;
     }
     pcl::PointCloud<pcl::PointXYZI>::Ptr ds(new pcl::PointCloud<pcl::PointXYZI>());
     pcl::VoxelGrid<pcl::PointXYZI> vg;
@@ -260,20 +272,32 @@ class RtkSlamBackendNode : public rclcpp::Node {
         static_cast<float>(loop_voxel_leaf_));
     vg.setInputCloud(raw);
     vg.filter(*ds);
+    return ds;
+  }
 
-    std::lock_guard<std::mutex> lock(mtx_);
+  void cloudCallback(const sensor_msgs::msg::PointCloud2::ConstSharedPtr msg) {
+    if (msg->width == 0 || msg->height == 0) {
+      return;
+    }
+    std::unique_lock<std::mutex> lock(mtx_);
     const auto ns = rclcpp::Time(msg->header.stamp).nanoseconds();
     auto waiting = waiting_kf_clouds_.find(ns);
     if (waiting != waiting_kf_clouds_.end()) {
       const size_t id = waiting->second;
+      lock.unlock();
+      auto ds = downsampleCloud(*msg);
+      lock.lock();
+      if (!ds) {
+        return;
+      }
       waiting_kf_clouds_.erase(waiting);
       kf_clouds_[id] = ds;
       ++map_version_;
       if (pose_graph_->isInitialized() && enable_loop_closure_) {
-        tryDetectLoopClosureLocked(id);
+        pending_loop_kf_ = std::max(id, pending_loop_kf_.value_or(id));
       }
     } else if (!has_last_odom_ || ns > last_odom_ns_) {
-      pending_clouds_[ns] = ds;
+      pending_clouds_[ns] = msg;
       if (pending_clouds_.size() > 50) {
         pending_clouds_.erase(pending_clouds_.begin());
       }
@@ -281,14 +305,19 @@ class RtkSlamBackendNode : public rclcpp::Node {
   }
 
   void odomCallback(const nav_msgs::msg::Odometry::ConstSharedPtr msg) {
-    std::lock_guard<std::mutex> lock(mtx_);
+    const auto pose = odomMsgToPose3(*msg);
+    if (!pose) {
+      RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 5000, "Ignoring invalid LIO pose");
+      return;
+    }
+    std::unique_lock<std::mutex> lock(mtx_);
     const rclcpp::Time ros_stamp(msg->header.stamp);
     if (has_last_odom_ && ros_stamp.nanoseconds() <= last_odom_ns_) {
       return;
     }
     last_odom_ns_ = ros_stamp.nanoseconds();
     const double stamp = ros_stamp.seconds();
-    const gtsam::Pose3 T_odom_imu = odomMsgToPose3(*msg);
+    const gtsam::Pose3& T_odom_imu = *pose;
 
     if (has_last_odom_) {
       cumulative_lio_dist_ += (T_odom_imu.translation() - last_odom_pose_.translation()).norm();
@@ -320,7 +349,13 @@ class RtkSlamBackendNode : public rclcpp::Node {
 
     if (added_kf) {
       auto cloud = pending_clouds_.find(last_odom_ns_);
-      kf_clouds_.push_back(cloud == pending_clouds_.end() ? nullptr : cloud->second);
+      pcl::PointCloud<pcl::PointXYZI>::Ptr ds;
+      if (cloud != pending_clouds_.end()) {
+        lock.unlock();
+        ds = downsampleCloud(*cloud->second);
+        lock.lock();
+      }
+      kf_clouds_.push_back(std::move(ds));
       last_factor_at_kf_.emplace_back();
       if (kf_clouds_.back()) {
         ++map_version_;
@@ -339,7 +374,7 @@ class RtkSlamBackendNode : public rclcpp::Node {
     pending_clouds_.erase(pending_clouds_.begin(), pending_clouds_.upper_bound(last_odom_ns_));
     processPendingRtkLocked();
     if (added_kf && kf_clouds_[kf_id] && pose_graph_->isInitialized() && enable_loop_closure_) {
-      tryDetectLoopClosureLocked(kf_id);
+      pending_loop_kf_ = kf_id;
     }
 
     if (pose_graph_->isInitialized()) {
@@ -477,7 +512,8 @@ class RtkSlamBackendNode : public rclcpp::Node {
             recordDecision(pre_init_fixes_.front().first.stamp, "skipped", "outside_init_window");
             pre_init_fixes_.pop_front();
           }
-          auto init_T = initializer_->tryInitialize();
+          std::vector<size_t> inliers;
+          auto init_T = initializer_->tryInitialize(&inliers);
           if (init_T.has_value()) {
             pose_graph_->initializeGraph(*init_T);
             ++map_version_;
@@ -488,7 +524,14 @@ class RtkSlamBackendNode : public rclcpp::Node {
                 "4-DoF global init succeeded after %.2f m travel (%zu keyframes backfilled)",
                 initializer_->travelDistance(), pose_graph_->keyframeCount());
 
-            for (const auto& [fix, pose] : pre_init_fixes_) {
+            auto inlier = inliers.begin();
+            for (size_t i = 0; i < pre_init_fixes_.size(); ++i) {
+              const auto& [fix, pose] = pre_init_fixes_[i];
+              if (inlier == inliers.end() || *inlier != i) {
+                recordDecision(fix.stamp, "rejected", "init_outlier");
+                continue;
+              }
+              ++inlier;
               if (!enable_rtk_) {
                 recordDecision(fix.stamp, "skipped", "rtk_disabled");
                 continue;
@@ -501,7 +544,8 @@ class RtkSlamBackendNode : public rclcpp::Node {
               }
             }
             if (enable_rtk_) {
-              recapture_->seedAccepted(meas, *T_odom_rtk, cumulative_lio_dist_);
+              const auto& [fix, pose] = pre_init_fixes_[inliers.back()];
+              recapture_->seedAccepted(fix, pose, cumulative_lio_dist_);
             }
             pre_init_fixes_.clear();
           }
@@ -624,20 +668,25 @@ class RtkSlamBackendNode : public rclcpp::Node {
     pub_map_cloud_->publish(msg);
   }
 
-  void tryDetectLoopClosureLocked(size_t cur_kf) {
+  void detectLoopClosure() {
+    std::unique_lock<std::mutex> lock(mtx_);
+    if (!pending_loop_kf_) {
+      return;
+    }
+    const size_t cur_kf = *std::exchange(pending_loop_kf_, std::nullopt);
     if (stat_loops_ > 0 && cur_kf < last_loop_kf_ + 10) {
       return;
     }
     if (cur_kf >= kf_clouds_.size() || !kf_clouds_[cur_kf] || kf_clouds_[cur_kf]->size() < 50) {
       return;
     }
-    const double cur_stamp = pose_graph_->keyframes()[cur_kf].stamp;
     const gtsam::Pose3 cur_pose = pose_graph_->keyframeEstimate(cur_kf);
 
     int best_cand = -1;
     double best_dist = loop_search_radius_;
     for (size_t i = 0; i < cur_kf; ++i) {
-      if (cur_stamp - pose_graph_->keyframes()[i].stamp < loop_min_time_diff_) {
+      if (!pose_graph_->hasLoopSeparation(i, cur_kf, loop_min_time_diff_,
+                                          loop_min_kf_gap_, loop_min_travel_m_)) {
         continue;
       }
       if (i >= kf_clouds_.size() || !kf_clouds_[i]) {
@@ -654,18 +703,22 @@ class RtkSlamBackendNode : public rclcpp::Node {
       return;
     }
 
-    // Build local submap around best_cand in candidate's local frame
     const gtsam::Pose3 cand_pose = pose_graph_->keyframeEstimate(static_cast<size_t>(best_cand));
-    pcl::PointCloud<pcl::PointXYZI>::Ptr target_submap(new pcl::PointCloud<pcl::PointXYZI>());
+    const pcl::PointCloud<pcl::PointXYZI>::ConstPtr source = kf_clouds_[cur_kf];
+    std::vector<std::pair<gtsam::Pose3, pcl::PointCloud<pcl::PointXYZI>::ConstPtr>> submap;
     const int start_i = std::max(0, best_cand - 4);
     const int end_i = std::min(static_cast<int>(cur_kf) - 1, best_cand + 4);
     for (int j = start_i; j <= end_i; ++j) {
       if (j >= static_cast<int>(kf_clouds_.size()) || !kf_clouds_[j]) {
         continue;
       }
-      const gtsam::Pose3 T_cand_j = cand_pose.between(pose_graph_->keyframeEstimate(j));
+      submap.emplace_back(cand_pose.between(pose_graph_->keyframeEstimate(j)), kf_clouds_[j]);
+    }
+    lock.unlock();
+    pcl::PointCloud<pcl::PointXYZI>::Ptr target_submap(new pcl::PointCloud<pcl::PointXYZI>());
+    for (const auto& [T_cand_j, cloud] : submap) {
       pcl::PointCloud<pcl::PointXYZI> transformed;
-      pcl::transformPointCloud(*kf_clouds_[j], transformed, T_cand_j.matrix().cast<float>());
+      pcl::transformPointCloud(*cloud, transformed, T_cand_j.matrix().cast<float>());
       *target_submap += transformed;
     }
     if (target_submap->size() < 100) {
@@ -677,12 +730,16 @@ class RtkSlamBackendNode : public rclcpp::Node {
     gicp.setMaxCorrespondenceDistance(1.5);
     gicp.setMaximumIterations(30);
     gicp.setTransformationEpsilon(1e-4);
-    gicp.setInputSource(kf_clouds_[cur_kf]);
+    gicp.setInputSource(source);
     gicp.setInputTarget(target_submap);
 
     pcl::PointCloud<pcl::PointXYZI> aligned;
     gicp.align(aligned, init_guess.matrix().cast<float>());
-    if (!gicp.hasConverged() || gicp.getFitnessScore() > loop_max_fitness_) {
+    if (!gicp.hasConverged()) {
+      return;
+    }
+    const double fitness = gicp.getFitnessScore();
+    if (!std::isfinite(fitness) || fitness > loop_max_fitness_) {
       return;
     }
 
@@ -692,7 +749,10 @@ class RtkSlamBackendNode : public rclcpp::Node {
         gtsam::Point3(T_cand_cur_mat.block<3, 1>(0, 3)));
 
     // Reject geometrically implausible GICP snaps (e.g., adjacent parallel corridor walls)
-    const gtsam::Pose3 delta = init_guess.between(T_cand_cur);
+    lock.lock();
+    const auto current_relative = pose_graph_->keyframeEstimate(static_cast<size_t>(best_cand))
+                                      .between(pose_graph_->keyframeEstimate(cur_kf));
+    const gtsam::Pose3 delta = current_relative.between(T_cand_cur);
     const double delta_trans = delta.translation().norm();
     const double delta_rot_deg = gtsam::Rot3::Logmap(delta.rotation()).norm() * 180.0 / M_PI;
     if (delta_trans > 3.0 || delta_rot_deg > 15.0) {
@@ -700,7 +760,7 @@ class RtkSlamBackendNode : public rclcpp::Node {
     }
 
     Eigen::Matrix<double, 6, 1> sigmas;
-    const double s_trans = std::max(0.08, std::sqrt(gicp.getFitnessScore()));
+    const double s_trans = std::max(0.08, std::sqrt(fitness));
     const double s_rot = std::max(0.02, 0.2 * s_trans);
     sigmas << s_rot, s_rot, s_rot, s_trans, s_trans, s_trans;
     pose_graph_->addLoopFactor(static_cast<size_t>(best_cand), cur_kf, T_cand_cur, sigmas);
@@ -710,7 +770,7 @@ class RtkSlamBackendNode : public rclcpp::Node {
     RCLCPP_INFO(
         this->get_logger(),
         "Loop closure added: kf %d <-> kf %zu (fitness=%.4f, dT=%.2fm, dR=%.1fdeg)",
-        best_cand, cur_kf, gicp.getFitnessScore(), delta_trans, delta_rot_deg);
+        best_cand, cur_kf, fitness, delta_trans, delta_rot_deg);
   }
 
   void publishGlobalOutputsLocked(
@@ -774,6 +834,8 @@ class RtkSlamBackendNode : public rclcpp::Node {
   double kf_min_angle_rad_ = 10.0 * M_PI / 180.0;
   double loop_search_radius_ = 12.0;
   double loop_min_time_diff_ = 30.0;
+  size_t loop_min_kf_gap_ = 25;
+  double loop_min_travel_m_ = 20.0;
   double loop_max_fitness_ = 0.35;
   double loop_voxel_leaf_ = 0.3;
 
@@ -808,8 +870,9 @@ class RtkSlamBackendNode : public rclcpp::Node {
   std::vector<std::optional<RtkFactorRequest>> last_factor_at_kf_;
   int64_t last_odom_ns_ = 0;
   std::map<int64_t, size_t> waiting_kf_clouds_;
-  std::map<int64_t, pcl::PointCloud<pcl::PointXYZI>::Ptr> pending_clouds_;
+  std::map<int64_t, sensor_msgs::msg::PointCloud2::ConstSharedPtr> pending_clouds_;
   std::vector<pcl::PointCloud<pcl::PointXYZI>::Ptr> kf_clouds_;
+  std::optional<size_t> pending_loop_kf_;
 
   // Stats
   size_t stat_rtk_rx_ = 0;
@@ -824,13 +887,14 @@ class RtkSlamBackendNode : public rclcpp::Node {
   size_t last_map_sub_count_ = 0;
 
   // ROS interfaces
-  rclcpp::CallbackGroup::SharedPtr map_cb_group_;
+  rclcpp::CallbackGroup::SharedPtr background_cb_group_;
   rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr sub_lio_odom_;
   rclcpp::Subscription<sensor_msgs::msg::PointCloud2>::SharedPtr sub_lio_cloud_;
   rclcpp::Subscription<sensor_msgs::msg::NavSatFix>::SharedPtr sub_gnss_;
   rclcpp::Publisher<nav_msgs::msg::Odometry>::SharedPtr pub_global_odom_;
   rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr pub_map_cloud_;
   rclcpp::TimerBase::SharedPtr map_timer_;
+  rclcpp::TimerBase::SharedPtr loop_timer_;
   std::unique_ptr<tf2_ros::TransformBroadcaster> tf_broadcaster_;
   rclcpp::Service<std_srvs::srv::Trigger>::SharedPtr srv_export_;
 };

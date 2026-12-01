@@ -90,9 +90,12 @@ def test_backend_node(tmp_path):
         publish_odom(1200, 1.2)
         publish_fix(1200, 1.2)
         wait(lambda: (tmp_path / 'rtk_decisions.csv').exists() and len(decisions()) == 3)
+        publish_odom(1250, float('nan'))
         publish_odom(1300, 1.2)
         wait(lambda: global_odom and global_odom[-1].header.stamp == stamp(1300))
-        assert '1.300000000' in snapshot()
+        offline = snapshot()
+        assert '1.300000000' in offline
+        assert '1.250000000' not in offline
         publish_cloud(1100, 11)
         publish_cloud(1200, 12)
         wait(lambda: maps and maps[-1].width == 3)
