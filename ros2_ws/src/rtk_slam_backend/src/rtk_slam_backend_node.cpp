@@ -15,11 +15,17 @@
 #include <pcl_conversions/pcl_conversions.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <deque>
+#include <filesystem>
+#include <fstream>
+#include <iomanip>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "rtk_slam_backend/geo_converter.hpp"
@@ -70,11 +76,18 @@ class RtkSlamBackendNode : public rclcpp::Node {
 
     if (!output_dir_.empty()) {
       exporter_.openOnlineStream(output_dir_);
+      decision_stream_.open(std::filesystem::path(output_dir_) / "rtk_decisions.csv");
+      if (decision_stream_) {
+        decision_stream_ << "stamp,corrected_stamp,decision,reason\n" << std::fixed << std::setprecision(9);
+      } else {
+        RCLCPP_ERROR(get_logger(), "Cannot open RTK decision log in %s", output_dir_.c_str());
+      }
     }
 
     tf_broadcaster_ = std::make_unique<tf2_ros::TransformBroadcaster>(*this);
     pub_global_odom_ = this->create_publisher<nav_msgs::msg::Odometry>("/rtk_slam/odom_global", 20);
     pub_map_cloud_ = this->create_publisher<sensor_msgs::msg::PointCloud2>("/rtk_slam/map_cloud", 2);
+    map_timer_ = create_wall_timer(std::chrono::seconds(1), [this] { publishMap(); });
 
     sub_lio_odom_ = this->create_subscription<nav_msgs::msg::Odometry>(
         topic_lio_odom_, rclcpp::QoS(100),
@@ -90,7 +103,8 @@ class RtkSlamBackendNode : public rclcpp::Node {
         "/rtk_slam/export_trajectory",
         [this](const std_srvs::srv::Trigger::Request::SharedPtr,
                std_srvs::srv::Trigger::Response::SharedPtr res) {
-          const bool ok = finalizeAndExport();
+          std::lock_guard<std::mutex> lock(mtx_);
+          const bool ok = exportSnapshotLocked();
           res->success = ok;
           res->message = ok ? "Exported offline trajectory and enu_origin.json"
                             : "Export failed or backend not initialized";
@@ -108,35 +122,40 @@ class RtkSlamBackendNode : public rclcpp::Node {
   }
 
   ~RtkSlamBackendNode() override {
-    finalizeAndExport();
-  }
-
-  bool finalizeAndExport() {
     std::lock_guard<std::mutex> lock(mtx_);
-    if (exported_ || !pose_graph_->isInitialized()) {
-      return exported_;
+    for (const auto& meas : pending_rtk_) {
+      recordDecision(meas.stamp, "skipped", "no_lio_at_shutdown");
     }
-    if (!output_dir_.empty()) {
-      const auto batch_vals = pose_graph_->optimizeOfflineBatch();
-      const bool ok_traj = TrajectoryExporter::writeOfflineTrajectory(
-          output_dir_, pose_graph_->denseOdomHistory(), batch_vals,
-          pose_graph_->keyframes(), T_imu_eval_base_);
-      const auto origin = geo_.originLla();
-      const bool ok_orig = TrajectoryExporter::writeEnuOriginJson(
-          output_dir_, origin.x(), origin.y(), origin.z());
-      exporter_.closeOnlineStream();
-      exported_ = ok_traj && ok_orig;
+    for (const auto& sample : pre_init_fixes_) {
+      recordDecision(sample.first.stamp, "skipped", "not_initialized");
+    }
+    for (const auto& candidate : recapture_requests_) {
+      recordDecision(candidate.first, "skipped", "recapture_unconfirmed");
+    }
+    if (pose_graph_->isInitialized() && !output_dir_.empty() && !exportSnapshotLocked()) {
+      RCLCPP_ERROR(get_logger(), "Final trajectory export failed in %s", output_dir_.c_str());
     }
     RCLCPP_INFO(
         this->get_logger(),
         "RTK-SLAM Summary: keyframes=%zu rtk_rx=%zu rtk_accepted=%zu rtk_rejected=%zu "
-        "recaptures=%zu loops=%zu",
+        "rtk_skipped=%zu recaptures=%zu loops=%zu",
         pose_graph_->keyframeCount(), stat_rtk_rx_, stat_rtk_accepted_,
-        stat_rtk_rejected_, stat_recaptures_, stat_loops_);
-    return exported_;
+        stat_rtk_rejected_, stat_rtk_skipped_, stat_recaptures_, stat_loops_);
   }
 
  private:
+  bool exportSnapshotLocked() {
+    if (output_dir_.empty() || !pose_graph_->isInitialized()) {
+      return false;
+    }
+    const auto batch_vals = pose_graph_->optimizeOfflineBatch();
+    const auto origin = geo_.originLla();
+    return TrajectoryExporter::writeOfflineTrajectory(
+        output_dir_, pose_graph_->denseOdomHistory(), batch_vals,
+        pose_graph_->keyframes(), T_imu_eval_base_) &&
+        TrajectoryExporter::writeEnuOriginJson(output_dir_, origin.x(), origin.y(), origin.z());
+  }
+
   void declareAndLoadParameters() {
     topic_lio_odom_ = this->declare_parameter<std::string>("topics.lio_odom", "/lio/odom");
     topic_lio_cloud_ = this->declare_parameter<std::string>("topics.lio_cloud_body", "/lio/cloud_body");
@@ -236,13 +255,31 @@ class RtkSlamBackendNode : public rclcpp::Node {
     vg.filter(*ds);
 
     std::lock_guard<std::mutex> lock(mtx_);
-    latest_cloud_stamp_ = rclcpp::Time(msg->header.stamp).seconds();
-    latest_cloud_ = ds;
+    const auto ns = rclcpp::Time(msg->header.stamp).nanoseconds();
+    auto waiting = waiting_kf_clouds_.find(ns);
+    if (waiting != waiting_kf_clouds_.end()) {
+      const size_t id = waiting->second;
+      waiting_kf_clouds_.erase(waiting);
+      kf_clouds_[id] = ds;
+      if (pose_graph_->isInitialized() && enable_loop_closure_) {
+        tryDetectLoopClosureLocked(id);
+      }
+    } else if (!has_last_odom_ || ns > last_odom_ns_) {
+      pending_clouds_[ns] = ds;
+      if (pending_clouds_.size() > 50) {
+        pending_clouds_.erase(pending_clouds_.begin());
+      }
+    }
   }
 
   void odomCallback(const nav_msgs::msg::Odometry::ConstSharedPtr msg) {
     std::lock_guard<std::mutex> lock(mtx_);
-    const double stamp = rclcpp::Time(msg->header.stamp).seconds();
+    const rclcpp::Time ros_stamp(msg->header.stamp);
+    if (has_last_odom_ && ros_stamp.nanoseconds() <= last_odom_ns_) {
+      return;
+    }
+    last_odom_ns_ = ros_stamp.nanoseconds();
+    const double stamp = ros_stamp.seconds();
     const gtsam::Pose3 T_odom_imu = odomMsgToPose3(*msg);
 
     if (has_last_odom_) {
@@ -274,18 +311,17 @@ class RtkSlamBackendNode : public rclcpp::Node {
     pose_graph_->recordDenseOdom(stamp, T_odom_imu);
 
     if (added_kf) {
-      // Attach latest body cloud if close in time
-      if (latest_cloud_ && std::fabs(latest_cloud_stamp_ - stamp) < 0.15) {
-        kf_clouds_.push_back(latest_cloud_);
-      } else {
-        kf_clouds_.push_back(nullptr);
+      auto cloud = pending_clouds_.find(last_odom_ns_);
+      kf_clouds_.push_back(cloud == pending_clouds_.end() ? nullptr : cloud->second);
+      last_factor_at_kf_.emplace_back();
+      if (!kf_clouds_.back()) {
+        waiting_kf_clouds_[last_odom_ns_] = kf_id;
       }
-
-      processPendingRtkLocked();
-
-      if (pose_graph_->isInitialized() && enable_loop_closure_) {
-        tryDetectLoopClosureLocked(kf_id);
-      }
+    }
+    pending_clouds_.erase(pending_clouds_.begin(), pending_clouds_.upper_bound(last_odom_ns_));
+    processPendingRtkLocked();
+    if (added_kf && kf_clouds_[kf_id] && pose_graph_->isInitialized() && enable_loop_closure_) {
+      tryDetectLoopClosureLocked(kf_id);
     }
 
     if (pose_graph_->isInitialized()) {
@@ -303,19 +339,20 @@ class RtkSlamBackendNode : public rclcpp::Node {
     raw.latitude = msg->latitude;
     raw.longitude = msg->longitude;
     raw.altitude = msg->altitude;
+    raw.covariance_type = msg->position_covariance_type;
     for (size_t i = 0; i < 9; ++i) {
       raw.position_covariance[i] = msg->position_covariance[i];
     }
 
     auto filtered = gate_->filter(raw, geo_);
     if (!filtered.has_value()) {
-      stat_rtk_rejected_++;
+      recordDecision(raw.stamp + gate_cfg_.time_offset_gnss, "rejected", "quality_gate");
       return;
     }
 
     if (!geo_.isInitialized()) {
       if (filtered->tier != RtkTier::kFix) {
-        stat_rtk_rejected_++;
+        recordDecision(filtered->stamp, "rejected", "origin_requires_fix");
         return;
       }
       geo_.setOrigin(filtered->lat, filtered->lon, filtered->alt);
@@ -331,6 +368,7 @@ class RtkSlamBackendNode : public rclcpp::Node {
 
     pending_rtk_.push_back(*filtered);
     while (pending_rtk_.size() > 200) {
+      recordDecision(pending_rtk_.front().stamp, "skipped", "lio_queue_overflow");
       pending_rtk_.pop_front();
     }
 
@@ -355,6 +393,42 @@ class RtkSlamBackendNode : public rclcpp::Node {
     return (std::fabs(it->stamp - stamp) < std::fabs(prev->stamp - stamp)) ? it->id : prev->id;
   }
 
+  void recordDecision(double stamp, std::string_view decision, const char* reason) {
+    if (decision == "accepted") {
+      ++stat_rtk_accepted_;
+    } else if (decision == "rejected") {
+      ++stat_rtk_rejected_;
+    } else {
+      ++stat_rtk_skipped_;
+    }
+    if (decision_stream_.is_open()) {
+      decision_stream_ << stamp - gate_cfg_.time_offset_gnss << ',' << stamp << ','
+                       << decision << ',' << reason << '\n';
+      decision_stream_.flush();
+    }
+  }
+
+  RtkFactorRequest factorFor(const RtkMeasurement& meas, const gtsam::Pose3& T_odom_rtk) const {
+    const size_t id = findNearestKeyframeLocked(meas.stamp);
+    const auto& T_odom_kf = pose_graph_->keyframes()[id].T_odom_imu;
+    // The stored keyframe pose stays valid throughout a stop, even after it
+    // leaves the interpolation buffer. Only the GNSS-time pose needs interpolation.
+    const auto antenna_at_kf = T_odom_kf.between(T_odom_rtk).transformFrom(lever_arm_imu_);
+    return {id, meas.enu, antenna_at_kf, meas.sigma};
+  }
+
+  bool useFactor(double stamp, const RtkFactorRequest& req, bool force = false) {
+    auto& previous = last_factor_at_kf_[req.kf_id];
+    if (!force && previous &&
+        (previous->lever_arm_eff - req.lever_arm_eff).norm() <= gate_cfg_.fix_sigma_xy_min &&
+        (previous->sigma.array() <= req.sigma.array()).all()) {
+      recordDecision(stamp, "skipped", "redundant_stationary");
+      return false;
+    }
+    previous = req;
+    return true;
+  }
+
   void processPendingRtkLocked() {
     if (pose_graph_->keyframeCount() == 0 || pending_rtk_.empty()) {
       return;
@@ -364,9 +438,9 @@ class RtkSlamBackendNode : public rclcpp::Node {
       const auto& meas = pending_rtk_.front();
       const auto T_odom_rtk = interpolator_->query(meas.stamp, 0.30);
       if (!T_odom_rtk.has_value()) {
-        // Wait if RTK timestamp is slightly ahead of newest LIO message; drop if way too old
-        if (has_last_odom_ && !pose_graph_->denseOdomHistory().empty() &&
-            meas.stamp < pose_graph_->denseOdomHistory().back().stamp - 1.0) {
+        // Once odometry has passed this stamp, an interpolation gap cannot be repaired.
+        if (meas.stamp <= pose_graph_->denseOdomHistory().back().stamp) {
+          recordDecision(meas.stamp, "skipped", "no_lio_bracket");
           pending_rtk_.pop_front();
           continue;
         }
@@ -376,7 +450,11 @@ class RtkSlamBackendNode : public rclcpp::Node {
       if (!pose_graph_->isInitialized()) {
         if (meas.tier == RtkTier::kFix) {
           initializer_->addSample(*T_odom_rtk, meas.enu);
-          pre_init_fixes_.push_back(meas);
+          pre_init_fixes_.emplace_back(meas, *T_odom_rtk);
+          if (pre_init_fixes_.size() > init_cfg_.max_window_samples) {
+            recordDecision(pre_init_fixes_.front().first.stamp, "skipped", "outside_init_window");
+            pre_init_fixes_.pop_front();
+          }
           auto init_T = initializer_->tryInitialize();
           if (init_T.has_value()) {
             pose_graph_->initializeGraph(*init_T);
@@ -387,72 +465,111 @@ class RtkSlamBackendNode : public rclcpp::Node {
                 "4-DoF global init succeeded after %.2f m travel (%zu keyframes backfilled)",
                 initializer_->travelDistance(), pose_graph_->keyframeCount());
 
-            if (enable_rtk_) {
-              for (const auto& fix : pre_init_fixes_) {
-                const size_t kf_id = findNearestKeyframeLocked(fix.stamp);
-                const auto l_eff = interpolator_->computeEffectiveLeverArm(
-                    pose_graph_->keyframes()[kf_id].stamp, fix.stamp, lever_arm_imu_, 0.6, 0.3);
-                if (l_eff.has_value()) {
-                  pose_graph_->addRtkFactor(
-                      RtkFactorRequest{kf_id, fix.enu, *l_eff, fix.sigma});
-                  stat_rtk_accepted_++;
-                }
+            for (const auto& [fix, pose] : pre_init_fixes_) {
+              if (!enable_rtk_) {
+                recordDecision(fix.stamp, "skipped", "rtk_disabled");
+                continue;
               }
+              const auto req = factorFor(fix, pose);
+              if (useFactor(fix.stamp, req)) {
+                pose_graph_->addRtkFactor(req);
+                recordDecision(fix.stamp, "accepted", "initialization");
+              }
+            }
+            if (enable_rtk_) {
               recapture_->seedAccepted(meas, *T_odom_rtk, cumulative_lio_dist_);
             }
             pre_init_fixes_.clear();
           }
+        } else {
+          recordDecision(meas.stamp, "skipped", "init_requires_fix");
         }
         pending_rtk_.pop_front();
         continue;
       }
 
       if (!enable_rtk_) {
+        recordDecision(meas.stamp, "skipped", "rtk_disabled");
         pending_rtk_.pop_front();
         continue;
       }
 
-      const size_t kf_id = findNearestKeyframeLocked(meas.stamp);
-      const double kf_stamp = pose_graph_->keyframes()[kf_id].stamp;
-      const auto l_eff =
-          interpolator_->computeEffectiveLeverArm(kf_stamp, meas.stamp, lever_arm_imu_, 0.6, 0.3);
-      if (!l_eff.has_value()) {
-        pending_rtk_.pop_front();
-        continue;
-      }
-
+      const auto req = factorFor(meas, *T_odom_rtk);
       const gtsam::Pose3 T_map_odom = pose_graph_->latestMapToOdom();
       const gtsam::Pose3 est_T_map_imu = T_map_odom.compose(*T_odom_rtk);
-      const auto cov = pose_graph_->marginalCovariance(kf_id);
+      const auto adj = T_odom_rtk->between(pose_graph_->keyframes()[req.kf_id].T_odom_imu).AdjointMap();
+      const gtsam::Matrix6 cov = adj * pose_graph_->marginalCovariance(req.kf_id) * adj.transpose();
       const auto decision = recapture_->evaluate(
           meas, T_map_odom, *T_odom_rtk, est_T_map_imu, cov, cumulative_lio_dist_);
 
       if (decision.decision == GateDecision::kAcceptNormal) {
-        pose_graph_->addRtkFactor(RtkFactorRequest{kf_id, meas.enu, *l_eff, meas.sigma});
-        stat_rtk_accepted_++;
+        if (useFactor(meas.stamp, req)) {
+          pose_graph_->addRtkFactor(req);
+          recordDecision(meas.stamp, "accepted", "tracking");
+        }
       } else if (decision.decision == GateDecision::kAcceptRecapture) {
+        recapture_requests_.emplace(meas.stamp, req);
         std::vector<RtkFactorRequest> batch;
-        for (const auto& confirmed_m : decision.confirmed_batch) {
-          const size_t c_kf = findNearestKeyframeLocked(confirmed_m.stamp);
-          const auto c_leff = interpolator_->computeEffectiveLeverArm(
-              pose_graph_->keyframes()[c_kf].stamp, confirmed_m.stamp, lever_arm_imu_, 0.6, 0.3);
-          if (c_leff.has_value()) {
-            batch.push_back(RtkFactorRequest{c_kf, confirmed_m.enu, *c_leff, confirmed_m.sigma});
+        std::vector<double> inserted;
+        for (const auto& confirmed : decision.confirmed_batch) {
+          const auto& candidate = recapture_requests_.at(confirmed.stamp);
+          if (useFactor(confirmed.stamp, candidate, batch.empty())) {
+            batch.push_back(candidate);
+            inserted.push_back(confirmed.stamp);
+          }
+          recapture_requests_.erase(confirmed.stamp);
+        }
+        pose_graph_->addRtkRecaptureBatch(batch);
+        for (double stamp : inserted) {
+          recordDecision(stamp, "accepted", "recapture");
+        }
+        stat_recaptures_++;
+        RCLCPP_INFO(get_logger(), "Post-outage RTK recapture accepted (%zu factors)", batch.size());
+      } else {
+        recapture_requests_.emplace(meas.stamp, req);
+      }
+      if (!recapture_requests_.empty()) {
+        const auto pending = recapture_->pendingStamps();
+        for (auto it = recapture_requests_.begin(); it != recapture_requests_.end();) {
+          if (std::find(pending.begin(), pending.end(), it->first) == pending.end()) {
+            if (it->first == meas.stamp) {
+              recordDecision(it->first, "rejected", "outlier_gate");
+            } else {
+              recordDecision(it->first, "skipped", "recapture_unconfirmed");
+            }
+            it = recapture_requests_.erase(it);
+          } else {
+            ++it;
           }
         }
-        if (!batch.empty()) {
-          pose_graph_->addRtkRecaptureBatch(batch);
-          stat_rtk_accepted_ += batch.size();
-          stat_recaptures_++;
-          RCLCPP_INFO(
-              this->get_logger(),
-              "Post-outage RTK recapture accepted (%zu confirmed Fixes)", batch.size());
-        }
-      } else {
-        stat_rtk_rejected_++;
       }
 
       pending_rtk_.pop_front();
+    }
+  }
+
+  void publishMap() {
+    if (pub_map_cloud_->get_subscription_count() == 0) {
+      return;
+    }
+    std::lock_guard<std::mutex> lock(mtx_);
+    if (!pose_graph_->isInitialized()) {
+      return;
+    }
+    pcl::PointCloud<pcl::PointXYZI> map, transformed;
+    for (size_t id = 0; id < kf_clouds_.size(); ++id) {
+      if (kf_clouds_[id]) {
+        pcl::transformPointCloud(*kf_clouds_[id], transformed,
+                                 pose_graph_->keyframeEstimate(id).matrix().cast<float>());
+        map += transformed;
+      }
+    }
+    if (!map.empty()) {
+      sensor_msgs::msg::PointCloud2 msg;
+      pcl::toROSMsg(map, msg);
+      msg.header.frame_id = map_frame_;
+      msg.header.stamp = rclcpp::Time(last_odom_ns_);
+      pub_map_cloud_->publish(msg);
     }
   }
 
@@ -630,18 +747,22 @@ class RtkSlamBackendNode : public rclcpp::Node {
   double cumulative_lio_dist_ = 0.0;
   bool has_smoothed_tf_ = false;
   gtsam::Pose3 smoothed_T_map_odom_ = gtsam::Pose3::Identity();
-  bool exported_ = false;
+  std::ofstream decision_stream_;
 
   std::deque<RtkMeasurement> pending_rtk_;
-  std::vector<RtkMeasurement> pre_init_fixes_;
-  double latest_cloud_stamp_ = 0.0;
-  pcl::PointCloud<pcl::PointXYZI>::Ptr latest_cloud_;
+  std::deque<std::pair<RtkMeasurement, gtsam::Pose3>> pre_init_fixes_;
+  std::map<double, RtkFactorRequest> recapture_requests_;
+  std::vector<std::optional<RtkFactorRequest>> last_factor_at_kf_;
+  int64_t last_odom_ns_ = 0;
+  std::map<int64_t, size_t> waiting_kf_clouds_;
+  std::map<int64_t, pcl::PointCloud<pcl::PointXYZI>::Ptr> pending_clouds_;
   std::vector<pcl::PointCloud<pcl::PointXYZI>::Ptr> kf_clouds_;
 
   // Stats
   size_t stat_rtk_rx_ = 0;
   size_t stat_rtk_accepted_ = 0;
   size_t stat_rtk_rejected_ = 0;
+  size_t stat_rtk_skipped_ = 0;
   size_t stat_recaptures_ = 0;
   size_t stat_loops_ = 0;
   size_t last_loop_kf_ = 0;
@@ -652,6 +773,7 @@ class RtkSlamBackendNode : public rclcpp::Node {
   rclcpp::Subscription<sensor_msgs::msg::NavSatFix>::SharedPtr sub_gnss_;
   rclcpp::Publisher<nav_msgs::msg::Odometry>::SharedPtr pub_global_odom_;
   rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr pub_map_cloud_;
+  rclcpp::TimerBase::SharedPtr map_timer_;
   std::unique_ptr<tf2_ros::TransformBroadcaster> tf_broadcaster_;
   rclcpp::Service<std_srvs::srv::Trigger>::SharedPtr srv_export_;
 };
@@ -662,7 +784,7 @@ int main(int argc, char** argv) {
   rclcpp::init(argc, argv);
   auto node = std::make_shared<rtk_slam::RtkSlamBackendNode>();
   rclcpp::spin(node);
-  node->finalizeAndExport();
+  node.reset();
   rclcpp::shutdown();
   return 0;
 }

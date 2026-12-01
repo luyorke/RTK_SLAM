@@ -30,6 +30,7 @@ class RtkDegraderNode(Node):
     def __init__(self):
         super().__init__("rtk_sim_degrader")
         self.declare_parameter("config_file", "")
+        self.declare_parameter("quality_transitions", False)
         self.declare_parameter("gt_topic", "/sim/ground_truth/odom")
         self.declare_parameter("fix_topic", "/gnss/fix")
         self.declare_parameter("gt_log_path", "")
@@ -39,7 +40,7 @@ class RtkDegraderNode(Node):
             raise RuntimeError("rtk_sim_degrader requires parameter 'config_file'")
         cfg = yaml.safe_load(Path(cfg_path).read_text(encoding="utf-8"))
 
-        self.core = RtkDegraderCore(cfg)
+        self.core = RtkDegraderCore(cfg, self.get_parameter("quality_transitions").value)
         self.publish_period = 1.0 / max(0.5, float(cfg.get("publish_rate_hz", 5.0)))
         self.last_pub_stamp = -1e18
 

@@ -1,0 +1,396 @@
+{
+  "construction_seq1": {
+    "sequence": "construction_seq1",
+    "methods": [
+      "proposed",
+      "fix_only",
+      "lio_rtk_initialized",
+      "naive_rtk"
+    ],
+    "rate": 2.0,
+    "git_head": "212fa2556f7590ffeea5acb85187847a5d137247",
+    "algorithm_diff_sha256": "c749697d0a19da9882e6e4f75e090946dade138fe22998e7b5ee7ac7adde5dc1",
+    "evaluator_head": "f2921a58caf5a87c1f4f73b48c6f2a5e35f92924",
+    "config_sha256": "aabe1edb12c8b958075156f16fde692fa0688c9368bb631ca92c0cb9fd6bceea",
+    "runner_sha256": "fad59e10204ca55135e5a8ae1f57c3f77ef939f7119b6c41238336d228e0dc2f",
+    "binary_sha256": {
+      "fastlio_mapping": "b42acd3067b3e9ba1f8a938db0757516489716be3974b6650bfc6ffa2b32f75b",
+      "rtk_slam_backend_node": "aeb5ffd0772c08f2dfda8c4c4f28b97480098a64cec40b10137ab96bcdf97443"
+    },
+    "bag_sha256": {
+      "construction_seq1.db3": "bba28c637691360a2188266979398dfb1c3822a9bb0ab3df0a31f105cbc145b3"
+    },
+    "ros_domain": "83",
+    "play_command": [
+      "ros2",
+      "bag",
+      "play",
+      "/home/luyorke/rtk_validation_input/slim_construction_seq1",
+      "--clock",
+      "100",
+      "--rate",
+      "2.0",
+      "--delay",
+      "2",
+      "--topics",
+      "/livox/points",
+      "/livox/imu",
+      "/gnss/fix"
+    ],
+    "metrics": {
+      "proposed": {
+        "rtk_reasons": {
+          "no_lio_bracket": 12,
+          "outside_init_window": 39,
+          "initialization": 37,
+          "redundant_stationary": 605,
+          "tracking": 1142,
+          "outlier_gate": 42,
+          "quality_gate": 5528,
+          "recapture": 5,
+          "no_lio_at_shutdown": 3
+        },
+        "online": {
+          "rmse_3d": 0.25870879419064174,
+          "rmse_3d_rel": 0.21539031434847505,
+          "frames": 7155,
+          "matched": 16,
+          "total": 16,
+          "missing": [],
+          "start": 1764589624.4020216,
+          "end": 1764590352.3077538,
+          "sha256": "65e348f357ed97b97f6df1db40ee04fda33458daa40e3fefdc57ee034719392f"
+        },
+        "offline": {
+          "rmse_3d": 0.2487739113938029,
+          "rmse_3d_rel": 0.2168912811507673,
+          "frames": 7272,
+          "matched": 16,
+          "total": 16,
+          "missing": [],
+          "start": 1764589612.5043678,
+          "end": 1764590352.3077538,
+          "sha256": "93cf181f735766bb2fae5a97d2f878df8463ccda62861d3401a6538781a6853f"
+        }
+      },
+      "fix_only": {
+        "rtk_reasons": {
+          "no_lio_bracket": 12,
+          "outside_init_window": 39,
+          "initialization": 37,
+          "redundant_stationary": 605,
+          "tracking": 1142,
+          "outlier_gate": 42,
+          "quality_gate": 5528,
+          "recapture": 5,
+          "no_lio_at_shutdown": 3
+        },
+        "online": {
+          "rmse_3d": 0.25870879419064174,
+          "rmse_3d_rel": 0.21539031434847505,
+          "frames": 7155,
+          "matched": 16,
+          "total": 16,
+          "missing": [],
+          "start": 1764589624.4020216,
+          "end": 1764590352.3077538,
+          "sha256": "8f17acf99af41525d74655a051b86a636154b9afc195930920fd2e317ebe81ac"
+        },
+        "offline": {
+          "rmse_3d": 0.2487739113938029,
+          "rmse_3d_rel": 0.2168912811507673,
+          "frames": 7272,
+          "matched": 16,
+          "total": 16,
+          "missing": [],
+          "start": 1764589612.5043678,
+          "end": 1764590352.3077538,
+          "sha256": "93cf181f735766bb2fae5a97d2f878df8463ccda62861d3401a6538781a6853f"
+        }
+      },
+      "lio_rtk_initialized": {
+        "rtk_reasons": {
+          "no_lio_bracket": 12,
+          "outside_init_window": 39,
+          "rtk_disabled": 1831,
+          "quality_gate": 5528,
+          "no_lio_at_shutdown": 3
+        },
+        "online": {
+          "rmse_3d": 0.6090338174460322,
+          "rmse_3d_rel": 0.21488816710398156,
+          "frames": 7155,
+          "matched": 16,
+          "total": 16,
+          "missing": [],
+          "start": 1764589624.4020216,
+          "end": 1764590352.3077538,
+          "sha256": "4fa087816b6afb6aed068611293b4108b7324ccdc82ace35d3c9fb381f940850"
+        },
+        "offline": {
+          "rmse_3d": 0.6090338174460322,
+          "rmse_3d_rel": 0.21488816710398156,
+          "frames": 7272,
+          "matched": 16,
+          "total": 16,
+          "missing": [],
+          "start": 1764589612.5043678,
+          "end": 1764590352.3077538,
+          "sha256": "79b2b2c332dd0df602563bf52f40b203adce6ab838e5d9e588416b942ab183de"
+        }
+      },
+      "naive_rtk": {
+        "rtk_reasons": {
+          "no_lio_bracket": 12,
+          "outside_init_window": 39,
+          "initialization": 37,
+          "redundant_stationary": 606,
+          "tracking": 1188,
+          "quality_gate": 5528,
+          "no_lio_at_shutdown": 3
+        },
+        "online": {
+          "rmse_3d": 0.3392924304665846,
+          "rmse_3d_rel": 0.2298427249733399,
+          "frames": 7155,
+          "matched": 16,
+          "total": 16,
+          "missing": [],
+          "start": 1764589624.4020216,
+          "end": 1764590352.3077538,
+          "sha256": "0c4e6b106ea55703ca3ceeb8d2d98c9a569cee6391167b18e2ca546afc7cc2e1"
+        },
+        "offline": {
+          "rmse_3d": 0.36391225390187565,
+          "rmse_3d_rel": 0.2309832979269261,
+          "frames": 7272,
+          "matched": 16,
+          "total": 16,
+          "missing": [],
+          "start": 1764589612.5043678,
+          "end": 1764590352.3077538,
+          "sha256": "b8a4e2221c8c7d8122f90cd675b4803e56b4a7da7911bb3b8395c57fd1a51e79"
+        }
+      },
+      "rtk": {
+        "rtk": {
+          "n_pts": 16,
+          "rmse_3d": 12.005121644336253
+        }
+      },
+      "fast_lio_sam": {
+        "offline": {
+          "n_pts": 16,
+          "rmse_3d": 0.24757262555522905,
+          "rmse_3d_rel": 0.22025959381942356
+        },
+        "offline_rel": {
+          "n_pts": 16,
+          "rmse_3d": 0.24757262555522905,
+          "rmse_3d_rel": 0.22025959381942356
+        },
+        "online": {
+          "n_pts": 16,
+          "rmse_3d": 0.25585608956727646
+        }
+      }
+    }
+  },
+  "stadtgarten_seq1": {
+    "sequence": "stadtgarten_seq1",
+    "methods": [
+      "proposed",
+      "fix_only",
+      "lio_rtk_initialized",
+      "naive_rtk"
+    ],
+    "rate": 2.0,
+    "git_head": "212fa2556f7590ffeea5acb85187847a5d137247",
+    "algorithm_diff_sha256": "c749697d0a19da9882e6e4f75e090946dade138fe22998e7b5ee7ac7adde5dc1",
+    "evaluator_head": "f2921a58caf5a87c1f4f73b48c6f2a5e35f92924",
+    "config_sha256": "aabe1edb12c8b958075156f16fde692fa0688c9368bb631ca92c0cb9fd6bceea",
+    "runner_sha256": "fad59e10204ca55135e5a8ae1f57c3f77ef939f7119b6c41238336d228e0dc2f",
+    "binary_sha256": {
+      "fastlio_mapping": "b42acd3067b3e9ba1f8a938db0757516489716be3974b6650bfc6ffa2b32f75b",
+      "rtk_slam_backend_node": "aeb5ffd0772c08f2dfda8c4c4f28b97480098a64cec40b10137ab96bcdf97443"
+    },
+    "bag_sha256": {
+      "stadtgarten_seq1.db3": "30b7d0d7bf221231053e1ad7b039f0b72450c2680a5af767ec295d741a7246a4"
+    },
+    "ros_domain": "83",
+    "play_command": [
+      "ros2",
+      "bag",
+      "play",
+      "/home/luyorke/rtk_validation_input/slim_stadtgarten_seq1",
+      "--clock",
+      "100",
+      "--rate",
+      "2.0",
+      "--delay",
+      "2",
+      "--topics",
+      "/livox/points",
+      "/livox/imu",
+      "/gnss/fix"
+    ],
+    "metrics": {
+      "proposed": {
+        "rtk_reasons": {
+          "no_lio_bracket": 3,
+          "outside_init_window": 48,
+          "initialization": 57,
+          "redundant_stationary": 2129,
+          "tracking": 5675,
+          "outlier_gate": 744,
+          "recapture": 57,
+          "quality_gate": 7308,
+          "no_lio_at_shutdown": 7
+        },
+        "online": {
+          "rmse_3d": 0.3457913164955812,
+          "rmse_3d_rel": 0.30137437582529236,
+          "frames": 15660,
+          "matched": 36,
+          "total": 36,
+          "missing": [],
+          "start": 1762267503.081747,
+          "end": 1762269092.1713176,
+          "sha256": "753e83384fdf02884183bc91c2dcfb9a214b03b0ca0aa4f1f9d31a85c7f221fa"
+        },
+        "offline": {
+          "rmse_3d": 0.10558572544820692,
+          "rmse_3d_rel": 0.10123126487130667,
+          "frames": 15786,
+          "matched": 36,
+          "total": 36,
+          "missing": [],
+          "start": 1762267490.2766354,
+          "end": 1762269092.1713176,
+          "sha256": "426c0f77edc5fa97c54d51b93eeae43fe426e1708b43985818a1de18f383c17d"
+        }
+      },
+      "fix_only": {
+        "rtk_reasons": {
+          "no_lio_bracket": 3,
+          "outside_init_window": 48,
+          "initialization": 57,
+          "redundant_stationary": 2129,
+          "tracking": 5674,
+          "outlier_gate": 653,
+          "recapture": 57,
+          "quality_gate": 7400,
+          "no_lio_at_shutdown": 7
+        },
+        "online": {
+          "rmse_3d": 0.34595561914390693,
+          "rmse_3d_rel": 0.3015021267970776,
+          "frames": 15660,
+          "matched": 36,
+          "total": 36,
+          "missing": [],
+          "start": 1762267503.081747,
+          "end": 1762269092.1713176,
+          "sha256": "f8a7fc4dd4a70e4f643ede3b84bddfb30475367abea5feba557a254923a11393"
+        },
+        "offline": {
+          "rmse_3d": 0.10565984093623947,
+          "rmse_3d_rel": 0.10120752369987718,
+          "frames": 15786,
+          "matched": 36,
+          "total": 36,
+          "missing": [],
+          "start": 1762267490.2766354,
+          "end": 1762269092.1713176,
+          "sha256": "88da7c6b14d9d2faf455e180ce72b45ec3b88e776448d27dc59a5f2e74625d47"
+        }
+      },
+      "lio_rtk_initialized": {
+        "rtk_reasons": {
+          "no_lio_bracket": 3,
+          "outside_init_window": 48,
+          "rtk_disabled": 8662,
+          "quality_gate": 7308,
+          "no_lio_at_shutdown": 7
+        },
+        "online": {
+          "rmse_3d": 1.2674748059280165,
+          "rmse_3d_rel": 0.510490506997363,
+          "frames": 15660,
+          "matched": 36,
+          "total": 36,
+          "missing": [],
+          "start": 1762267503.081747,
+          "end": 1762269092.1713176,
+          "sha256": "004547ce0f97463bf616930e461b68b239c2e7ae35eb1048fcde5ff7db7b054b"
+        },
+        "offline": {
+          "rmse_3d": 1.2674748059280165,
+          "rmse_3d_rel": 0.510490506997363,
+          "frames": 15786,
+          "matched": 36,
+          "total": 36,
+          "missing": [],
+          "start": 1762267490.2766354,
+          "end": 1762269092.1713176,
+          "sha256": "c35d5d82a1d70ebbb251230d59ffd27700f188ecf9b29930f2848c444d4bb2b1"
+        }
+      },
+      "naive_rtk": {
+        "rtk_reasons": {
+          "no_lio_bracket": 3,
+          "outside_init_window": 48,
+          "initialization": 58,
+          "redundant_stationary": 2489,
+          "tracking": 6115,
+          "quality_gate": 7308,
+          "no_lio_at_shutdown": 7
+        },
+        "online": {
+          "rmse_3d": 0.9005822858192423,
+          "rmse_3d_rel": 0.880699470876832,
+          "frames": 15660,
+          "matched": 36,
+          "total": 36,
+          "missing": [],
+          "start": 1762267503.081747,
+          "end": 1762269092.1713176,
+          "sha256": "fc355a28b623853073be030ebb0e11173503a912d2d7e00e091590dcf4e2c37f"
+        },
+        "offline": {
+          "rmse_3d": 2.7469018962453298,
+          "rmse_3d_rel": 2.662967874089169,
+          "frames": 15786,
+          "matched": 36,
+          "total": 36,
+          "missing": [],
+          "start": 1762267490.2766354,
+          "end": 1762269092.1713176,
+          "sha256": "1daabe3820e4e0bfaf53739a9c6886d9cfd4122e39084fe738b76efddd77dd9a"
+        }
+      },
+      "rtk": {
+        "rtk": {
+          "n_pts": 36,
+          "rmse_3d": 13.975073073501518
+        }
+      },
+      "fast_lio_sam": {
+        "offline": {
+          "n_pts": 35,
+          "rmse_3d": 0.06806592489130406,
+          "rmse_3d_rel": 0.06545843647441238
+        },
+        "offline_rel": {
+          "n_pts": 35,
+          "rmse_3d": 0.06806592489130406,
+          "rmse_3d_rel": 0.06545843647441238
+        },
+        "online": {
+          "n_pts": 36,
+          "rmse_3d": 0.16247326426339137
+        }
+      }
+    }
+  }
+}

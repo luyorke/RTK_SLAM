@@ -1,104 +1,143 @@
 #!/usr/bin/env python3
-"""Multi-connection resumable HTTP Range downloader for large Hugging Face .db3 bags."""
+"""Resume a range download and publish it only after verifying the official SHA-256."""
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextlib import contextmanager
+import hashlib
+import json
 import os
 from pathlib import Path
+import re
 import time
 import urllib.request
 
 
-def _build_opener(proxy: str):
-    handlers = []
+CHUNK_SIZE = 32 * 1024 * 1024
+
+
+def _sha256(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for block in iter(lambda: stream.read(4 * 1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def _opener(proxy):
     if proxy:
-        handlers.append(urllib.request.ProxyHandler({"http": proxy, "https": proxy}))
-    return urllib.request.build_opener(*handlers)
+        return urllib.request.build_opener(urllib.request.ProxyHandler({"http": proxy, "https": proxy}))
+    return urllib.request.build_opener()
 
 
-def _get_size(opener, url: str) -> int:
-    req = urllib.request.Request(url, method="HEAD")
-    with opener.open(req, timeout=30) as resp:
-        return int(resp.headers["Content-Length"])
+@contextmanager
+def _exclusive_file(path):
+    # The OS releases the lock even if the downloader is killed.
+    with path.open("a+b") as f:
+        if os.name == "nt":
+            import msvcrt
+            # Lock a byte beyond the data so worker handles may write the first range.
+            f.seek(2 ** 62)
+            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield f
 
 
-def _download_chunk(proxy: str, url: str, out_path: Path, start: int, end: int, idx: int) -> int:
-    opener = _build_opener(proxy)
-    chunk_len = end - start + 1
-    written = 0
-    for attempt in range(8):
+def _fetch_range(opener, url, partial, start, stop, total):
+    req = urllib.request.Request(url, headers={
+        "Range": f"bytes={start}-{stop - 1}", "Accept-Encoding": "identity",
+    })
+    expected_range = f"bytes {start}-{stop - 1}/{total}"
+    for attempt in range(4):
         try:
-            cur_start = start + written
-            if cur_start > end:
-                return written
-            req = urllib.request.Request(url, headers={"Range": f"bytes={cur_start}-{end}"})
-            with opener.open(req, timeout=60) as resp:
-                with open(out_path, "r+b") as f:
-                    f.seek(cur_start)
-                    while True:
-                        buf = resp.read(1024 * 512)
-                        if not buf:
-                            break
-                        f.write(buf)
-                        written += len(buf)
-            if written >= chunk_len:
-                return written
-        except Exception as exc:
-            print(f"[chunk {idx}] retry {attempt + 1} at offset {written}/{chunk_len}: {exc}", flush=True)
-            time.sleep(2.0 * (attempt + 1))
-    raise RuntimeError(f"Chunk {idx} failed after retries ({written}/{chunk_len})")
+            with opener.open(req, timeout=60) as response:
+                length = response.headers.get("Content-Length")
+                if (response.status != 206 or response.headers.get("Content-Range") != expected_range
+                        or response.headers.get("Content-Encoding", "identity") != "identity"
+                        or (length is not None and int(length) != stop - start)):
+                    raise ValueError(f"Invalid HTTP range response for {expected_range}")
+                with partial.open("r+b") as part:
+                    part.seek(start)
+                    remaining = stop - start
+                    while remaining:
+                        block = response.read(min(1024 * 1024, remaining))
+                        if not block:
+                            raise EOFError(f"Truncated response for {expected_range}")
+                        part.write(block)
+                        remaining -= len(block)
+                    if response.read(1):
+                        raise ValueError(f"Oversized response for {expected_range}")
+                    part.flush()
+                    os.fsync(part.fileno())
+            return start
+        except (OSError, EOFError) as exc:
+            if attempt == 3:
+                raise
+            print(f"[DL] retry {start}: {exc}", flush=True)
+            time.sleep(2 ** attempt)
 
 
-def download_parallel(url: str, out_path: Path, workers: int = 8, proxy: str = "") -> None:
+def download_parallel(url: str, out_path: Path, workers: int = 8, proxy: str = "", *, sha256: str):
+    expected = sha256.lower()
+    if not re.fullmatch(r"[0-9a-f]{64}", expected) or workers < 1:
+        raise ValueError("An official 64-hex SHA-256 and a positive worker count are required")
+    if out_path.exists():
+        if out_path.is_file() and _sha256(out_path) == expected:
+            return
+        raise FileExistsError(f"Preserving existing output with different contents: {out_path}")
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    opener = _build_opener(proxy)
-    total = _get_size(opener, url)
-    print(f"[DL] {out_path.name}: {total / 1e9:.2f} GB using {workers} streams", flush=True)
-
-    # Pre-create sparse file of exact target size
-    with open(out_path, "wb") as f:
-        f.truncate(total)
-
-    chunk_size = (total + workers - 1) // workers
-    ranges = []
-    for i in range(workers):
-        s = i * chunk_size
-        e = min(total - 1, (i + 1) * chunk_size - 1)
-        if s <= e:
-            ranges.append((i, s, e))
-
-    t0 = time.time()
-    done_bytes = 0
-    with ThreadPoolExecutor(max_workers=workers) as ex:
-        futs = {
-            ex.submit(_download_chunk, proxy, url, out_path, s, e, i): (i, e - s + 1)
-            for i, s, e in ranges
-        }
-        for fut in as_completed(futs):
-            idx, clen = futs[fut]
-            got = fut.result()
-            done_bytes += got
-            dt = max(0.1, time.time() - t0)
-            print(
-                f"[DL] chunk {idx} done ({got/1e6:.1f} MB) | "
-                f"total {done_bytes/1e9:.2f}/{total/1e9:.2f} GB ({done_bytes/dt/1e6:.2f} MB/s)",
-                flush=True,
-            )
-
-    actual = out_path.stat().st_size
-    if actual != total:
-        raise RuntimeError(f"Size mismatch: expected {total}, got {actual}")
-    print(f"[DL] Completed {out_path} in {time.time() - t0:.1f}s", flush=True)
+    partial = out_path.with_name(f".{out_path.name}.{expected}.part")
+    checkpoint = partial.with_suffix(".ranges.json")
+    opener = _opener(proxy)
+    head = urllib.request.Request(url, method="HEAD", headers={"Accept-Encoding": "identity"})
+    with opener.open(head, timeout=60) as response:
+        total = int(response.headers["Content-Length"])
+    if total < 0:
+        raise ValueError("Invalid remote length")
+    starts = set(range(0, total, CHUNK_SIZE))
+    with _exclusive_file(partial) as lock:
+        if out_path.exists():
+            raise FileExistsError(out_path)
+        if lock.seek(0, os.SEEK_END) == total and checkpoint.exists():
+            state = json.loads(checkpoint.read_text())
+            done = set(state["starts"]) if (state["total"], state["chunk_size"]) == (total, CHUNK_SIZE) else set()
+        else:
+            done = set()
+        done &= starts
+        # Before resizing a partial file, invalidate any checkpoints recorded for its old contents.
+        if not done:
+            checkpoint.unlink(missing_ok=True)
+        lock.truncate(total)
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            futures = [pool.submit(_fetch_range, opener, url, partial, a, min(total, a + CHUNK_SIZE), total)
+                       for a in sorted(starts - done)]
+            for future in as_completed(futures):
+                done.add(future.result())
+                tmp = checkpoint.with_suffix(".tmp")
+                tmp.write_text(json.dumps({"total": total, "chunk_size": CHUNK_SIZE, "starts": sorted(done)}))
+                os.replace(tmp, checkpoint)
+                print(f"[DL] {len(done)}/{len(starts)} ranges complete", flush=True)
+        if _sha256(partial) != expected:
+            checkpoint.unlink(missing_ok=True)
+            raise ValueError(f"SHA-256 mismatch for {out_path.name}; retry will refetch every range")
+        # A hard link publishes the verified bytes atomically and fails if the name is taken.
+        os.link(partial, out_path)
+        checkpoint.unlink(missing_ok=True)
+    partial.unlink()
+    print(f"[DL] SHA-256 {expected}  {out_path}", flush=True)
 
 
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--url", required=True)
-    p.add_argument("--output", required=True)
+    p.add_argument("--output", required=True, type=Path)
+    p.add_argument("--sha256", required=True, help="Official SHA-256 (Hugging Face LFS oid)")
     p.add_argument("--workers", type=int, default=8)
     p.add_argument("--proxy", default=os.environ.get("https_proxy", ""))
     args = p.parse_args()
-    download_parallel(args.url, Path(args.output), workers=args.workers, proxy=args.proxy)
+    download_parallel(args.url, args.output, args.workers, args.proxy, sha256=args.sha256)
 
 
 if __name__ == "__main__":

@@ -1,7 +1,7 @@
 <?xml version="1.0"?>
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="go2_rtk_quadruped">
   <!--
-    Unitree Go2 / DeepRobotics M20-scale quadruped simulation model for Gazebo Classic 11.
+    Four-wheel proxy with a Go2 / M20-scale sensor rig for Gazebo Classic 11.
     Exact rigid extrinsics (must match configs/sim_quadruped.yaml and configs/sim_degrader_4zone.yaml):
       base_link -> imu_link      : [0.05, 0.0, 0.05], R = I
       imu_link  -> lidar_link    : [0.05, 0.0, 0.14], R = I  (base -> lidar = [0.10, 0.0, 0.19])
@@ -9,10 +9,6 @@
   -->
   <xacro:arg name="lidar_h_samples" default="360"/>
   <xacro:arg name="lidar_v_samples" default="40"/>
-
-  <material name="dark_gray"><color rgba="0.20 0.22 0.25 1.0"/></material>
-  <material name="accent_orange"><color rgba="0.90 0.45 0.10 1.0"/></material>
-  <material name="sensor_blue"><color rgba="0.15 0.45 0.85 1.0"/></material>
 
   <!-- Main quadruped trunk -->
   <link name="base_link">
@@ -89,58 +85,7 @@
   <xacro:foot_wheel name="rl_foot" x="-0.22" y="0.16"/>
   <xacro:foot_wheel name="rr_foot" x="-0.22" y="-0.16"/>
 
-  <!-- IMU sensor frame (non-zero offset from base_link: [0.05, 0.0, 0.05]) -->
-  <link name="imu_link">
-    <inertial>
-      <mass value="0.05"/>
-      <inertia ixx="1e-5" ixy="0" ixz="0" iyy="1e-5" iyz="0" izz="1e-5"/>
-    </inertial>
-  </link>
-  <joint name="base_to_imu" type="fixed">
-    <parent link="base_link"/>
-    <child link="imu_link"/>
-    <origin xyz="0.05 0.0 0.05" rpy="0 0 0"/>
-  </joint>
-
-  <!-- 40-beam 3D LiDAR frame (offset from imu_link: [0.05, 0.0, 0.14]) -->
-  <link name="lidar_link">
-    <inertial>
-      <mass value="0.4"/>
-      <inertia ixx="5e-4" ixy="0" ixz="0" iyy="5e-4" iyz="0" izz="5e-4"/>
-    </inertial>
-    <visual>
-      <geometry><cylinder radius="0.055" length="0.07"/></geometry>
-      <material name="sensor_blue"/>
-    </visual>
-  </link>
-  <joint name="imu_to_lidar" type="fixed">
-    <parent link="imu_link"/>
-    <child link="lidar_link"/>
-    <origin xyz="0.05 0.0 0.14" rpy="0 0 0"/>
-  </joint>
-
-  <!-- RTK antenna phase center (non-zero 3D lever arm from imu_link: [0.10, 0.0, 0.30]) -->
-  <link name="gnss_ant_link">
-    <inertial>
-      <mass value="0.1"/>
-      <inertia ixx="1e-4" ixy="0" ixz="0" iyy="1e-4" iyz="0" izz="1e-4"/>
-    </inertial>
-    <visual>
-      <origin xyz="0 0 -0.10" rpy="0 0 0"/>
-      <geometry><cylinder radius="0.01" length="0.20"/></geometry>
-      <material name="dark_gray"/>
-    </visual>
-    <visual>
-      <origin xyz="0 0 0.0" rpy="0 0 0"/>
-      <geometry><cylinder radius="0.05" length="0.03"/></geometry>
-      <material name="accent_orange"/>
-    </visual>
-  </link>
-  <joint name="imu_to_gnss" type="fixed">
-    <parent link="imu_link"/>
-    <child link="gnss_ant_link"/>
-    <origin xyz="0.10 0.0 0.30" rpy="0 0 0"/>
-  </joint>
+  <xacro:include filename="rtk_rig.xacro"/>
 
   <!-- Gazebo 4-wheel skid-steer controller (explicitly disables odom TF so FAST-LIO2 owns odom->base_link) -->
   <gazebo>
@@ -163,89 +108,4 @@
     </plugin>
   </gazebo>
 
-  <!-- Gazebo P3D exact ground-truth base_link pose -> /sim/ground_truth/odom -->
-  <gazebo>
-    <plugin name="p3d_ground_truth" filename="libgazebo_ros_p3d.so">
-      <ros>
-        <namespace>/</namespace>
-        <remapping>odom:=/sim/ground_truth/odom</remapping>
-      </ros>
-      <body_name>base_link</body_name>
-      <frame_name>world</frame_name>
-      <update_rate>50.0</update_rate>
-    </plugin>
-  </gazebo>
-
-  <!-- 200 Hz IMU sensor -->
-  <gazebo reference="imu_link">
-    <sensor name="imu_sensor" type="imu">
-      <always_on>true</always_on>
-      <update_rate>200</update_rate>
-      <imu>
-        <angular_velocity>
-          <x><noise type="gaussian"><mean>0.0</mean><stddev>0.0005</stddev></noise></x>
-          <y><noise type="gaussian"><mean>0.0</mean><stddev>0.0005</stddev></noise></y>
-          <z><noise type="gaussian"><mean>0.0</mean><stddev>0.0005</stddev></noise></z>
-        </angular_velocity>
-        <linear_acceleration>
-          <x><noise type="gaussian"><mean>0.0</mean><stddev>0.01</stddev></noise></x>
-          <y><noise type="gaussian"><mean>0.0</mean><stddev>0.01</stddev></noise></y>
-          <z><noise type="gaussian"><mean>0.0</mean><stddev>0.01</stddev></noise></z>
-        </linear_acceleration>
-      </imu>
-      <plugin name="imu_plugin" filename="libgazebo_ros_imu_sensor.so">
-        <ros>
-          <namespace>/</namespace>
-          <remapping>~/out:=/imu/data</remapping>
-        </ros>
-        <frame_name>imu_link</frame_name>
-        <initial_orientation_as_reference>false</initial_orientation_as_reference>
-      </plugin>
-    </sensor>
-  </gazebo>
-
-  <!-- 40-line 10 Hz 3D LiDAR -->
-  <gazebo reference="lidar_link">
-    <sensor name="lidar_40beam" type="ray">
-      <always_on>true</always_on>
-      <update_rate>10</update_rate>
-      <visualize>false</visualize>
-      <ray>
-        <scan>
-          <horizontal>
-            <samples>$(arg lidar_h_samples)</samples>
-            <resolution>1</resolution>
-            <min_angle>-3.14159265</min_angle>
-            <max_angle>3.14159265</max_angle>
-          </horizontal>
-          <vertical>
-            <samples>$(arg lidar_v_samples)</samples>
-            <resolution>1</resolution>
-            <min_angle>-0.27925</min_angle>
-            <max_angle>0.26180</max_angle>
-          </vertical>
-        </scan>
-        <range>
-          <min>0.4</min>
-          <max>60.0</max>
-          <resolution>0.01</resolution>
-        </range>
-        <noise>
-          <type>gaussian</type>
-          <mean>0.0</mean>
-          <stddev>0.01</stddev>
-        </noise>
-      </ray>
-      <plugin name="velodyne_laser_plugin" filename="libgazebo_ros_velodyne_laser.so">
-        <ros>
-          <namespace>/</namespace>
-          <remapping>~/out:=/lidar/points</remapping>
-        </ros>
-        <frame_name>lidar_link</frame_name>
-        <min_range>0.4</min_range>
-        <max_range>60.0</max_range>
-        <gaussian_noise>0.01</gaussian_noise>
-      </plugin>
-    </sensor>
-  </gazebo>
 </robot>

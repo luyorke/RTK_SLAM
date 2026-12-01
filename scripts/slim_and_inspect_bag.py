@@ -1,152 +1,199 @@
 #!/usr/bin/env python3
-"""
-Slim a ROS 2 SQLite (.db3) rosbag by removing unused camera topics and inspect
-LiDAR PointCloud2 fields, IMU acceleration scale (g vs m/s^2), and NavSatFix
-status/covariance distributions.
-
-Usage:
-  python3 scripts/slim_and_inspect_bag.py --input <raw_bag_dir> --output <slim_bag_dir> [--delete-input]
-"""
+"""Filter all SQLite files in a closed ROS 2 bag and atomically publish a Humble bag."""
 
 import argparse
+from collections import Counter
+from contextlib import closing
+import ctypes
 import os
+from pathlib import Path
 import shutil
 import sqlite3
 import struct
-from collections import Counter
-from pathlib import Path
-import yaml
+import sys
+import tempfile
 
-import rclpy
-from rclpy.serialization import deserialize_message
-from rosidl_runtime_py.utilities import get_message
+import yaml
 
 
 KEEP_TOPICS_DEFAULT = {"/livox/points", "/livox/imu", "/gnss/fix"}
 
 
-def slim_sqlite_bag(input_dir: Path, output_dir: Path, keep_topics: set[str]) -> Path:
-    db_files = list(input_dir.glob("*.db3"))
-    if not db_files:
-        raise FileNotFoundError(f"No .db3 file found in {input_dir}")
-    src_db = db_files[0]
+def _publish_directory(stage, output):
+    if os.name == "nt":
+        os.rename(stage, output)  # Windows refuses even an existing empty directory.
+    elif sys.platform.startswith("linux"):
+        libc = ctypes.CDLL(None, use_errno=True)
+        if libc.renameat2(-100, os.fsencode(stage), -100, os.fsencode(output), 1) != 0:
+            error = ctypes.get_errno()
+            raise OSError(error, os.strerror(error), str(output))
+    else:
+        raise OSError("Atomic no-replace directory publication requires Linux or Windows")
 
-    if output_dir.exists():
-        shutil.rmtree(output_dir)
-    output_dir.mkdir(parents=True, exist_ok=True)
-    dst_db = output_dir / src_db.name
 
-    src_conn = sqlite3.connect(str(src_db))
-    dst_conn = sqlite3.connect(str(dst_db))
-    src_cur = src_conn.cursor()
-    dst_cur = dst_conn.cursor()
+def _snapshot(folder, names, deleting):
+    entries = {p.name: p for p in folder.iterdir()}
+    databases = {name for name in entries if name.endswith(".db3")}
+    if databases != set(names):
+        raise ValueError("Database files differ from metadata.yaml relative_file_paths")
+    if any(name.endswith(("-wal", "-shm", "-journal")) for name in entries):
+        raise ValueError("Close and checkpoint the source bag before filtering")
+    expected = set(names) | {"metadata.yaml"}
+    if deleting and set(entries) != expected:
+        raise ValueError("--delete-input requires a directory containing only the listed bag files")
+    snapshot = {}
+    for name in expected:
+        path = entries[name]
+        if path.is_symlink() or not path.is_file():
+            raise ValueError(f"Expected a regular bag file: {path}")
+        stat = path.stat()
+        snapshot[name] = (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns)
+    return snapshot
 
-    # Copy exact schema from source rosbag2 sqlite3 database
-    for (sql,) in src_cur.execute(
-        "SELECT sql FROM sqlite_master WHERE sql IS NOT NULL AND type IN ('table', 'index')"
-    ):
-        dst_cur.execute(sql)
 
-    # Copy metadata table if present
-    tables = {
-        r[0]
-        for r in src_cur.execute("SELECT name FROM sqlite_master WHERE type='table'")
-    }
-    if "schema" in tables:
-        rows = src_cur.execute("SELECT * FROM schema").fetchall()
-        if rows:
-            placeholders = ",".join("?" * len(rows[0]))
-            dst_cur.executemany(f"INSERT INTO schema VALUES ({placeholders})", rows)
+def _copy_db(src, dst, keep, verify_payloads):
+    with closing(sqlite3.connect(dst.as_uri(), uri=True)) as db:
+        db.execute("ATTACH DATABASE ? AS raw", (src.as_uri() + "?mode=ro",))
+        db.execute("BEGIN")
+        objects = db.execute("""
+            SELECT type,name,sql FROM raw.sqlite_master
+            WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%'
+            ORDER BY type DESC
+        """).fetchall()
+        tables = {name for kind, name, _ in objects if kind == "table"}
+        supported = {"topics", "messages", "schema", "metadata", "message_definitions"}
+        if not {"topics", "messages"} <= tables or tables - supported:
+            raise ValueError(f"Unsupported ROS bag schema in {src}: {tables}")
+        for kind, _, sql in objects:
+            if kind == "table":
+                db.execute(sql)
+        marks = ",".join("?" for _ in keep)
+        db.execute(f"INSERT INTO topics SELECT * FROM raw.topics WHERE name IN ({marks})", sorted(keep))
+        if "schema" in tables:
+            db.execute("INSERT INTO schema SELECT * FROM raw.schema")
+        if "message_definitions" in tables:
+            db.execute("""INSERT INTO message_definitions SELECT * FROM raw.message_definitions
+                          WHERE topic_type IN (SELECT type FROM topics)""")
+        db.execute("""INSERT INTO messages SELECT * FROM raw.messages
+                      WHERE topic_id IN (SELECT id FROM topics)""")
+        for kind, _, sql in objects:
+            if kind == "index":
+                db.execute(sql)
+        raw_counts = Counter()
+        for name, count in db.execute("""
+            SELECT t.name, COUNT(*) FROM raw.messages m
+            LEFT JOIN raw.topics t ON t.id=m.topic_id GROUP BY t.name
+        """):
+            if name is None:
+                raise ValueError(f"Unknown topic ID in {src}")
+            raw_counts[name] = count
+        counts = Counter(dict(db.execute("""
+            SELECT t.name, COUNT(m.id) FROM topics t LEFT JOIN messages m ON m.topic_id=t.id
+            GROUP BY t.name
+        """)))
+        if any(n != raw_counts[name] for name, n in counts.items()):
+            raise ValueError(f"Retained topic count mismatch in {src}")
+        if verify_payloads:
+            if db.execute("PRAGMA raw.integrity_check").fetchall() != [("ok",)]:
+                raise ValueError(f"Source SQLite integrity check failed: {src}")
+            mismatch = db.execute("""
+                SELECT 1 FROM messages d LEFT JOIN raw.messages s ON d.id=s.id
+                WHERE s.id IS NULL OR d.timestamp IS NOT s.timestamp
+                OR d.topic_id IS NOT s.topic_id OR d.data IS NOT s.data LIMIT 1
+            """).fetchone()
+            if mismatch:
+                raise ValueError(f"Retained payload mismatch in {src}")
+        if db.execute("PRAGMA main.integrity_check").fetchall() != [("ok",)]:
+            raise ValueError(f"Output SQLite integrity check failed: {dst}")
+        ends = db.execute("SELECT MIN(timestamp),MAX(timestamp) FROM messages").fetchone()
+        db.commit()
+        return raw_counts, counts, ends
 
-    topic_cols = [r[1] for r in src_cur.execute("PRAGMA table_info(topics)")]
-    all_topics = src_cur.execute("SELECT * FROM topics").fetchall()
-    id_idx = topic_cols.index("id")
-    name_idx = topic_cols.index("name")
 
-    kept_topic_rows = [r for r in all_topics if r[name_idx] in keep_topics]
-    kept_ids = [r[id_idx] for r in kept_topic_rows]
-    if not kept_ids:
-        avail = [r[name_idx] for r in all_topics]
-        raise RuntimeError(f"None of {keep_topics} found in bag! Available: {avail}")
+def _period(start, end):
+    return {"starting_time": {"nanoseconds_since_epoch": start or 0},
+            "duration": {"nanoseconds": end - start if start is not None else 0}}
 
-    placeholders_t = ",".join("?" * len(topic_cols))
-    dst_cur.executemany(f"INSERT INTO topics VALUES ({placeholders_t})", kept_topic_rows)
 
-    # Stream kept messages in batches to avoid high RAM usage
-    id_list_sql = ",".join(str(int(i)) for i in kept_ids)
-    msg_cols = [r[1] for r in src_cur.execute("PRAGMA table_info(messages)")]
-    placeholders_m = ",".join("?" * len(msg_cols))
+def slim_sqlite_bag(input_dir: Path, output_dir: Path, keep_topics: set[str], *,
+                    delete_input=False, inspector=None) -> Path:
+    if delete_input and input_dir.is_symlink():
+        raise ValueError("Cannot delete a symlinked bag directory")
+    inp, out = input_dir.resolve(), output_dir.resolve()
+    if inp == out or inp in out.parents or out in inp.parents:
+        raise ValueError("Input and output directories overlap")
+    if os.path.lexists(output_dir) or out.exists():
+        raise FileExistsError(out)
+    if not keep_topics:
+        raise ValueError("Specify at least one topic")
+    meta_path = inp / "metadata.yaml"
+    with meta_path.open(encoding="utf-8") as f:
+        meta_text = f.read()
+    meta = yaml.safe_load(meta_text)
+    info = meta["rosbag2_bagfile_information"]
+    names = info["relative_file_paths"]
+    if (info["storage_identifier"] != "sqlite3" or not names or len(names) != len(set(names))
+            or any(Path(n).name != n or not n.endswith(".db3") for n in names)):
+        raise ValueError("Expected distinct SQLite filenames in metadata.yaml")
+    snapshot = _snapshot(inp, names, delete_input)
+    topic_meta = info["topics_with_message_count"]
+    declared = {t["topic_metadata"]["name"]: t["message_count"] for t in topic_meta}
+    if not keep_topics <= set(declared):
+        raise ValueError(f"Requested topics missing from manifest: {keep_topics - set(declared)}")
 
-    counts = Counter()
-    min_ts, max_ts = None, None
-    batch = []
-    tid_idx = msg_cols.index("topic_id")
-    ts_idx = msg_cols.index("timestamp")
-
-    for row in src_cur.execute(
-        f"SELECT * FROM messages WHERE topic_id IN ({id_list_sql}) ORDER BY timestamp ASC"
-    ):
-        counts[row[tid_idx]] += 1
-        ts = row[ts_idx]
-        if min_ts is None or ts < min_ts:
-            min_ts = ts
-        if max_ts is None or ts > max_ts:
-            max_ts = ts
-        batch.append(row)
-        if len(batch) >= 5000:
-            dst_cur.executemany(f"INSERT INTO messages VALUES ({placeholders_m})", batch)
-            batch.clear()
-    if batch:
-        dst_cur.executemany(f"INSERT INTO messages VALUES ({placeholders_m})", batch)
-
-    dst_conn.commit()
-    src_conn.close()
-    dst_conn.close()
-
-    # Build clean ROS 2 Humble-compatible metadata.yaml matching kept topics
-    meta_src = input_dir / "metadata.yaml"
-    if meta_src.exists():
-        meta = yaml.safe_load(meta_src.read_text(encoding="utf-8"))
-        info = meta["rosbag2_bagfile_information"]
-        id_to_name = {r[id_idx]: r[name_idx] for r in kept_topic_rows}
-        name_to_count = {id_to_name[tid]: c for tid, c in counts.items()}
-        kept_meta = []
-        for t in info["topics_with_message_count"]:
-            tname = t["topic_metadata"]["name"]
-            if tname in keep_topics:
-                tm = dict(t["topic_metadata"])
+    all_counts, retained = Counter(), Counter()
+    starts, ends, files = [], [], []
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=f".{out.name}-", dir=out.parent) as temporary:
+        stage = Path(temporary) / "bag"
+        stage.mkdir()
+        for name in names:
+            raw, counts, (start, end) = _copy_db(inp / name, stage / name, keep_topics, delete_input)
+            all_counts.update(raw)
+            retained.update(counts)
+            if start is not None:
+                starts.append(start)
+                ends.append(end)
+            files.append({"path": name, "message_count": sum(counts.values()), **_period(start, end)})
+            print(f"[SLIM] {name}: kept {sum(counts.values())} messages", flush=True)
+        if (all_counts != Counter(declared) or sum(all_counts.values()) != info["message_count"]
+                or set(retained) != keep_topics):
+            raise ValueError("Source counts or topic declarations differ from manifest")
+        info["topics_with_message_count"] = []
+        for entry in topic_meta:
+            tm = entry["topic_metadata"]
+            if tm["name"] in keep_topics:
                 tm.pop("type_description_hash", None)
-                kept_meta.append({
-                    "topic_metadata": tm,
-                    "message_count": int(name_to_count.get(tname, 0)),
-                })
-        info["topics_with_message_count"] = kept_meta
-        info["message_count"] = int(sum(counts.values()))
-        info["relative_file_paths"] = [dst_db.name]
-        info["version"] = 5
+                if isinstance(tm.get("offered_qos_profiles"), list):
+                    tm["offered_qos_profiles"] = yaml.safe_dump(tm["offered_qos_profiles"])
+                info["topics_with_message_count"].append({"topic_metadata": tm,
+                                                         "message_count": retained[tm["name"]]})
+        info.update(version=5, message_count=sum(retained.values()), files=files,
+                    **_period(min(starts, default=None), max(ends, default=None)))
         info.pop("custom_data", None)
         info.pop("ros_distro", None)
-        if min_ts is not None and max_ts is not None:
-            info["starting_time"] = {"nanoseconds_since_epoch": int(min_ts)}
-            info["duration"] = {"nanoseconds": int(max_ts - min_ts)}
-            info["files"] = [{
-                "path": dst_db.name,
-                "starting_time": {"nanoseconds_since_epoch": int(min_ts)},
-                "duration": {"nanoseconds": int(max_ts - min_ts)},
-                "message_count": int(sum(counts.values())),
-            }]
-        (output_dir / "metadata.yaml").write_text(
-            yaml.safe_dump(meta, sort_keys=False), encoding="utf-8"
-        )
-
-    src_gb = src_db.stat().st_size / 1e9
-    dst_gb = dst_db.stat().st_size / 1e9
-    print(f"[SLIM] {src_db.name}: {src_gb:.2f} GB -> {dst_gb:.2f} GB ({sum(counts.values())} msgs)")
-    return dst_db
+        (stage / "metadata.yaml").write_text(yaml.safe_dump(meta, sort_keys=False), encoding="utf-8")
+        if inspector:
+            for name in names:
+                inspector(stage / name)
+        if snapshot != _snapshot(inp, names, delete_input) or meta_text != meta_path.read_text(encoding="utf-8"):
+            raise ValueError("Source bag changed during conversion")
+        _publish_directory(stage, out)
+    if delete_input:
+        if snapshot != _snapshot(inp, names, True):
+            raise ValueError("Preserving source because it changed after publication")
+        # Unlink only inventoried source files. Never recursively delete a directory.
+        for name in [*names, "metadata.yaml"]:
+            (inp / name).unlink()
+        inp.rmdir()
+    return out / names[0]
 
 
 def inspect_bag(db_path: Path) -> None:
-    conn = sqlite3.connect(str(db_path))
+    from rclpy.serialization import deserialize_message
+    from rosidl_runtime_py.utilities import get_message
+
+    conn = sqlite3.connect(db_path.resolve().as_uri() + '?mode=ro', uri=True)
     cur = conn.cursor()
     topics = {r[0]: (r[1], r[2]) for r in cur.execute("SELECT id, name, type FROM topics")}
     print(f"\n=== Inspecting {db_path} ===")
@@ -218,20 +265,15 @@ def inspect_bag(db_path: Path) -> None:
     conn.close()
 
 
+
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("--input", required=True, help="Raw ROS 2 bag directory")
-    p.add_argument("--output", required=True, help="Output slim ROS 2 bag directory")
-    p.add_argument("--delete-input", action="store_true", help="Delete input directory after slimming")
+    p.add_argument("--input", required=True, type=Path, help="Closed raw ROS 2 bag directory")
+    p.add_argument("--output", required=True, type=Path, help="New slim ROS 2 bag directory")
+    p.add_argument("--delete-input", action="store_true", help="Delete verified raw files after publication")
     args = p.parse_args()
-
-    inp = Path(args.input)
-    out = Path(args.output)
-    dst_db = slim_sqlite_bag(inp, out, KEEP_TOPICS_DEFAULT)
-    inspect_bag(dst_db)
-    if args.delete_input:
-        shutil.rmtree(inp)
-        print(f"[CLEANUP] Deleted raw input directory: {inp}")
+    slim_sqlite_bag(args.input, args.output, KEEP_TOPICS_DEFAULT,
+                    delete_input=args.delete_input, inspector=inspect_bag)
 
 
 if __name__ == "__main__":

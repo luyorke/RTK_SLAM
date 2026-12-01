@@ -645,17 +645,10 @@ void publish_odometry(const rclcpp::Publisher<nav_msgs::msg::Odometry>::SharedPt
     odomAftMapped.child_frame_id = imu_frame;
     odomAftMapped.header.stamp = get_ros_time(lidar_end_time);
     set_posestamp(odomAftMapped.pose);
-    auto P = kf.get_P();
-    for (int i = 0; i < 6; i ++)
-    {
-        int k = i < 3 ? i + 3 : i - 3;
-        odomAftMapped.pose.covariance[i*6 + 0] = P(k, 3);
-        odomAftMapped.pose.covariance[i*6 + 1] = P(k, 4);
-        odomAftMapped.pose.covariance[i*6 + 2] = P(k, 5);
-        odomAftMapped.pose.covariance[i*6 + 3] = P(k, 0);
-        odomAftMapped.pose.covariance[i*6 + 4] = P(k, 1);
-        odomAftMapped.pose.covariance[i*6 + 5] = P(k, 2);
-    }
+    Eigen::Map<Eigen::Matrix<double, 6, 6, Eigen::RowMajor>> covariance(
+        odomAftMapped.pose.covariance.data());
+    covariance = fast_lio::rosPoseCovariance(
+        kf.get_P().topLeftCorner<6, 6>(), state_point.rot.toRotationMatrix());
     pubOdomAftMapped->publish(odomAftMapped);
 
     // Publish legal REP-105 TF: odom -> base_link (avoids dual-parent conflict on imu_link)

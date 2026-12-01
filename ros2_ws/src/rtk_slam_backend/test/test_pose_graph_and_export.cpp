@@ -13,6 +13,18 @@
 using namespace rtk_slam;
 namespace fs = std::filesystem;
 
+TEST(PoseGraphAndExportTest, RepeatedStationaryFixesKeepYawAnchor) {
+  PoseGraphManager pg;
+  pg.addPreInitKeyframe(0.0, gtsam::Pose3::Identity());
+  pg.initializeGraph(gtsam::Pose3::Identity());
+  RtkFactorRequest fix{0, Eigen::Vector3d::Zero(), Eigen::Vector3d::Zero(),
+                      Eigen::Vector3d(0.02, 0.02, 0.04)};
+  for (int i = 0; i < 5; ++i) {
+    pg.addRtkFactor(fix);
+  }
+  EXPECT_FALSE(pg.isInitialPriorRemoved());
+}
+
 TEST(PoseGraphAndExportTest, PostTunnelHuberIsam2RecaptureNoStall) {
   // Review Focus #3C: 80 keyframes total:
   //   0..19: open sky with Fix (verifies initial PriorFactor removal after 5 Fixes)

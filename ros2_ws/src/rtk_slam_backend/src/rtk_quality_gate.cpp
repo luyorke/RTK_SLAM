@@ -22,6 +22,9 @@ std::optional<RtkMeasurement> RtkQualityGate::filter(
   if (std::fabs(raw.latitude) > 90.0 || std::fabs(raw.longitude) > 180.0) {
     return std::nullopt;
   }
+  if (raw.covariance_type == 0 || raw.covariance_type > 3) {
+    return std::nullopt;
+  }
 
   const double c_xx = raw.position_covariance[0];
   const double c_yy = raw.position_covariance[4];

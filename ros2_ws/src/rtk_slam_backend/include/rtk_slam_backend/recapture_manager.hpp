@@ -48,6 +48,7 @@ class RecaptureManager {
       double cumulative_lio_dist);
 
   void reset();
+  std::vector<double> pendingStamps() const;
 
  private:
   struct Candidate {

@@ -152,6 +152,14 @@ RecaptureOutput RecaptureManager::evaluate(
   return {GateDecision::kAcceptRecapture, std::move(confirmed)};
 }
 
+std::vector<double> RecaptureManager::pendingStamps() const {
+  std::vector<double> stamps;
+  for (const auto& candidate : recapture_candidates_) {
+    stamps.push_back(candidate.meas.stamp);
+  }
+  return stamps;
+}
+
 void RecaptureManager::reset() {
   has_last_accepted_ = false;
   recapture_candidates_.clear();

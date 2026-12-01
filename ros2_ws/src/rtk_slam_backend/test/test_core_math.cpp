@@ -148,6 +148,8 @@ TEST(CoreMathTest, NanZeroCovAndOutOfOrderRtk) {
   zero_cov.longitude = 9.1829;
   zero_cov.altitude = 250.0;
   zero_cov.position_covariance = {0.0, 0, 0, 0, 0.0, 0, 0, 0, 0.0};
+  EXPECT_FALSE(gate.filter(zero_cov, geo).has_value());
+  zero_cov.covariance_type = 2;  // Receiver explicitly reports diagonal covariance.
   auto out = gate.filter(zero_cov, geo);
   ASSERT_TRUE(out.has_value());
   EXPECT_EQ(out->tier, RtkTier::kFix);

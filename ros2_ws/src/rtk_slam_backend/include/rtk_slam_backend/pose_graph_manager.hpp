@@ -91,6 +91,8 @@ class PoseGraphManager {
   gtsam::Values optimizeOfflineBatch() const;
 
  private:
+  void noteRtkGeometry(const RtkFactorRequest& req);
+  void removePriorIfObservable(gtsam::ISAM2UpdateParams& params);
   PoseGraphConfig config_;
   bool initialized_ = false;
   gtsam::Pose3 T_map_odom_ = gtsam::Pose3::Identity();
@@ -107,6 +109,8 @@ class PoseGraphManager {
   gtsam::FactorIndex initial_prior_isam_idx_ = 0;
   size_t initial_prior_full_idx_ = 0;
   size_t accepted_rtk_count_ = 0;
+  Eigen::Vector2d first_antenna_xy_ = Eigen::Vector2d::Zero();
+  double rtk_span_m_ = 0.0;
   size_t last_rtk_kf_id_ = 0;
 };
 

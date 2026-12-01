@@ -333,6 +333,8 @@ RTK_SLAM/
 
 ### Task 9: 四足 Gazebo 仿真搭建（CHAMP + Go2 + 40 线雷达 + 4 区世界）与全工况消融验收（Phase 3 验收门禁）
 
+现行入口 `sim_quadruped.launch.py` 的默认 `wheeled_proxy` 复现历史四区数据，`model:=champ_go2` 从独立 overlay 加载固定版本的 Go2 与 CHAMP。下列任务为设计验收目标，各项实测范围见[仿真报告](../results/phase3_sim_benchmark.md)。
+
 **Files:**
 - Create: `ros2_ws/src/quadruped_sim_bringup/`（`package.xml`, `CMakeLists.txt`, `urdf/go2_rtk_lidar.xacro`, `worlds/rtk_4zone_campus.world`, `launch/sim_quadruped.launch.py`, `scripts/patrol_waypoints.py`）
 - Create: `D:\RTK_SLAM\configs\sim_quadruped.yaml`

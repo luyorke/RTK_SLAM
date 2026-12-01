@@ -12,6 +12,18 @@
 #include "fast_lio_utils.hpp"
 #include "preprocess.h"
 
+TEST(FastLioCustomizationTest, PoseCovarianceUsesWorldPositionAndFixedRotationAxes) {
+  Eigen::Matrix<double, 6, 6> local = Eigen::Matrix<double, 6, 6>::Zero();
+  local.diagonal() << 1, 2, 3, 4, 5, 6;
+  local(0, 3) = local(3, 0) = 0.3;
+  const Eigen::Matrix3d R = Eigen::AngleAxisd(M_PI / 2, Eigen::Vector3d::UnitZ()).toRotationMatrix();
+  const auto cov = fast_lio::rosPoseCovariance(local, R);
+  EXPECT_DOUBLE_EQ(cov(0, 0), 1);
+  EXPECT_DOUBLE_EQ(cov(3, 3), 5);
+  EXPECT_NEAR(cov(0, 4), 0.3, 1e-12);
+  EXPECT_NEAR(cov(4, 0), 0.3, 1e-12);
+}
+
 TEST(FastLioCustomizationTest, SlopedStartupGravityAlignment) {
   constexpr double kG = 9.81;
   const double pitch = 5.0 * M_PI / 180.0;

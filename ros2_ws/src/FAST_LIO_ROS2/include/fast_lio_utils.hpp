@@ -7,6 +7,15 @@
 
 namespace fast_lio {
 
+// IKFoM uses world-frame position increments and body-frame rotation increments.
+// ROS expresses small rotation errors about fixed axes of the odometry frame.
+inline Eigen::Matrix<double, 6, 6> rosPoseCovariance(
+    const Eigen::Matrix<double, 6, 6>& state_cov, const Eigen::Matrix3d& R_odom_imu) {
+  Eigen::Matrix<double, 6, 6> basis = Eigen::Matrix<double, 6, 6>::Identity();
+  basis.bottomRightCorner<3, 3>() = R_odom_imu;
+  return basis * state_cov * basis.transpose();
+}
+
 // Compute gravity-aligning rotation R_odom_imu (zero ZYX yaw) such that:
 //   R_odom_imu * (-mean_acc.normalized() * g) == (0, 0, -g)^T
 inline Eigen::Matrix3d computeGravityAlignmentRotation(const Eigen::Vector3d& mean_acc) {

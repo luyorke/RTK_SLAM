@@ -125,10 +125,8 @@ size_t PoseGraphManager::addKeyframe(double stamp, const gtsam::Pose3& T_odom_im
   }
 
   const size_t id = keyframes_.size();
-  const auto& prev = keyframes_.back();
+  const gtsam::Pose3 rel = keyframes_.back().T_odom_imu.between(T_odom_imu);
   keyframes_.push_back(KeyframeRecord{id, stamp, T_odom_imu});
-
-  const gtsam::Pose3 rel = prev.T_odom_imu.between(T_odom_imu);
   const gtsam::Pose3 pred_map = current_estimate_.at<gtsam::Pose3>(X(id - 1)).compose(rel);
 
   gtsam::NonlinearFactorGraph new_factors;
@@ -145,6 +143,24 @@ size_t PoseGraphManager::addKeyframe(double stamp, const gtsam::Pose3& T_odom_im
   return id;
 }
 
+void PoseGraphManager::noteRtkGeometry(const RtkFactorRequest& req) {
+  const Eigen::Vector2d xy = keyframes_[req.kf_id].T_odom_imu
+      .transformFrom(req.lever_arm_eff).head<2>();
+  if (accepted_rtk_count_ == 0) first_antenna_xy_ = xy;
+  rtk_span_m_ = std::max(rtk_span_m_, (xy - first_antenna_xy_).norm());
+  ++accepted_rtk_count_;
+}
+
+void PoseGraphManager::removePriorIfObservable(gtsam::ISAM2UpdateParams& params) {
+  // Gravity fixes tilt. Distinct antenna positions are required to determine yaw.
+  if (config_.enable_attitude_factor && has_initial_prior_ && !initial_prior_removed_ &&
+      rtk_span_m_ >= 0.5 && accepted_rtk_count_ >= config_.prior_removal_rtk_count) {
+    params.removeFactorIndices.push_back(initial_prior_isam_idx_);
+    full_graph_.remove(initial_prior_full_idx_);
+    initial_prior_removed_ = true;
+  }
+}
+
 void PoseGraphManager::addRtkFactor(const RtkFactorRequest& req) {
   if (!initialized_ || req.kf_id >= keyframes_.size()) {
     return;
@@ -158,16 +174,11 @@ void PoseGraphManager::addRtkFactor(const RtkFactorRequest& req) {
       makeRtkNoise(config_, req.sigma));
 
   full_graph_.push_back(new_factors);
-  accepted_rtk_count_++;
+  noteRtkGeometry(req);
   last_rtk_kf_id_ = std::max(last_rtk_kf_id_, req.kf_id);
 
   gtsam::ISAM2UpdateParams update_params;
-  if (has_initial_prior_ && !initial_prior_removed_ &&
-      accepted_rtk_count_ >= config_.prior_removal_rtk_count) {
-    update_params.removeFactorIndices.push_back(initial_prior_isam_idx_);
-    full_graph_.remove(initial_prior_full_idx_);
-    initial_prior_removed_ = true;
-  }
+  removePriorIfObservable(update_params);
 
   isam_->update(new_factors, gtsam::Values(), update_params);
   current_estimate_ = isam_->calculateEstimate();
@@ -193,7 +204,7 @@ void PoseGraphManager::addRtkRecaptureBatch(const std::vector<RtkFactorRequest>&
         gtsam::Point3(req.measured_enu),
         gtsam::Point3(req.lever_arm_eff),
         makeRtkNoise(config_, req.sigma));
-    accepted_rtk_count_++;
+    noteRtkGeometry(req);
     max_kf = std::max(max_kf, req.kf_id);
   }
   if (new_factors.empty()) {
@@ -203,12 +214,7 @@ void PoseGraphManager::addRtkRecaptureBatch(const std::vector<RtkFactorRequest>&
   full_graph_.push_back(new_factors);
 
   gtsam::ISAM2UpdateParams update_params;
-  if (has_initial_prior_ && !initial_prior_removed_ &&
-      accepted_rtk_count_ >= config_.prior_removal_rtk_count) {
-    update_params.removeFactorIndices.push_back(initial_prior_isam_idx_);
-    full_graph_.remove(initial_prior_full_idx_);
-    initial_prior_removed_ = true;
-  }
+  removePriorIfObservable(update_params);
 
   // Force relinearization across all keyframes since the last accepted RTK Fix
   gtsam::FastList<gtsam::Key> reelim_keys;

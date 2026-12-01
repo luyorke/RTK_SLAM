@@ -52,3 +52,19 @@ zones:
     ppm_baseline_km: 1.0
     reported_sigma_xy_m: 0.010
     reported_sigma_z_m: 0.018
+
+# Optional short quality transitions on the outbound straight. Status values are
+# specific to this simulated receiver: 2 fixed, 1 float, 0 standalone.
+quality_transition_zones:
+  - name: "approach_float"
+    bounds: {x: [5.0, 7.0], y: [-6.0, 8.0], z: [-5.0, 10.0]}
+    mode: "float"
+    status: 1
+    sigma_xy_m: 0.35
+    sigma_z_m: 0.70
+  - name: "approach_single"
+    bounds: {x: [7.0, 9.0], y: [-6.0, 8.0], z: [-5.0, 10.0]}
+    mode: "single"
+    status: 0
+    sigma_xy_m: 2.0
+    sigma_z_m: 4.0

@@ -84,7 +84,7 @@ rtk_slam_backend:
       min_angle_deg: 10.0
     gate:
       fix_status_values: [2]
-      float_status_values: [1, 0]
+      float_status_values: [1]  # simulated receiver: 0 is standalone
       fix_sigma_xy_min: 0.02
       fix_sigma_z_min: 0.04
       float_sigma_xy_min: 0.50

@@ -177,27 +177,29 @@
 - **跑前探查**：编写一次性探查脚本核验 `/livox/points` 字段结构与时间单位、`/livox/imu` 加速度单位（$g$ vs $\text{m/s}^2$）、`/gnss/fix` 状态码与协方差分布、以及 `eval/coords.py` 的高程基准（椭球高 vs 正高，斯图加特大地水准面差距约 48 m，**必须与官方脚本完全对齐**）。
 - **四组必做定量对照（直接跑官方 `eval/eval.py`，无 SE(3) 对齐全局检查点 RMSE）**：
   1. `Standalone RTK`
-  2. `Pure FAST-LIO2`（仅起点对齐，无 RTK）
+  2. `FAST-LIO2（RTK 起步定向）`（用初始 Fix 和至少 3 m 运动求 ENU 变换，之后关闭 RTK 因子与回环）
   3. `Naive RTK-SLAM`（关闭 3D 杆臂 + 关闭第 2/3 层门控）
   4. `Proposed RTK-SLAM (Online & Offline)`（完整四层防御 + 杆臂 + 重力姿态因子 + 回环）
 - **Phase 2 验收门禁**：完整方案在两条序列上的**无 SE(3) 对齐全局 RMSE** 均显著优于纯 RTK 与纯 FAST-LIO2（目标达分米级以内），`traj_online.txt` 无发散跳变。
 
 ### 5.3 Phase 3：四足机器人 Gazebo 仿真与退化压力测试
 
+历史四区消融使用四轮代理。可选 `model:=champ_go2` 使用 12 个腿关节、CHAMP 与 Gazebo 足端碰撞，两个载体共用同一传感器安装。各项实测范围见[仿真结果](../results/phase3_sim_benchmark.md)。
+
 #### (1) 四足仿真环境配置
 - **四足模型与控制**：从源码编译 ROS 2 Humble 适配版 **CHAMP + Unitree Go2 URDF/Xacro**（明确关闭 `champ_base` / `state_estimation_node` 的 `odom -> base_link` TF 广播，避免与 FAST-LIO2 抢 TF），通过 `/cmd_vel` 稳定控制四足行走、转向与上下缓坡。
 - **40 线 3D LiDAR + IMU + 非零杆臂**：
-  - 背部挂载 40 线 10 Hz `libgazebo_ros_velodyne_laser.so`（`FAST-LIO2` 设 `deskew_enable: false` 精确适配瞬时射线扫描；水平点数可在 360–512 调节以保证 WSL2 CPU 实时因子 $\ge 0.5$）；
-  - 躯干安装 200 Hz `libgazebo_ros_imu_sensor.so`（注入高斯白噪声与零偏游走）；
+  - 背部挂载 40 线 10 Hz `libgazebo_ros_velodyne_laser.so`（`FAST-LIO2` 设 `deskew_enable: false` 精确适配瞬时射线扫描；水平点数可在 360–512 调节以争取 WSL2 CPU 实时因子 $\ge 0.5$）；
+  - 躯干安装 200 Hz `libgazebo_ros_imu_sensor.so`（目前注入高斯白噪声）；
   - URDF 显式设置非零 3D 天线杆臂（如 `[0.15, 0.0, 0.35]` m）与 $T_{\text{base}}^{\text{imu}}$，全局统一 `use_sim_time:=true`。
 
 #### (2) 可控 RTK 退化仿真器（`rtk_sim_degrader`）
-订阅 Gazebo 精确真值位姿，经真实 3D 杆臂变换与 `GeographicLib::LocalCartesian::Reverse` 转为 WGS84 LLA，并按 **3D 空间围栏 + 时间剧本** 确定性注入 4 类严苛工况：
+订阅 Gazebo 精确真值位姿，经真实 3D 杆臂与 WGS84 ENU/ECEF/LLA 转换，按空间边界和随机种子注入退化。停留时间由运动轨迹决定：
 
 | 测试区 | 模拟场景 | 注入 RTK 特性 | 验证目标 |
 | :--- | :--- | :--- | :--- |
 | **Zone A：开阔场地** | 无遮挡广场 | `RTK_FIX`（0.8 cm + 1 ppm H / 1.5 cm + 1 ppm V） | 厘米级绝对精度与 4-DoF 自动初始化 |
-| **Zone B：建筑峡谷** | 两侧楼宇走廊 | `RTK_FLOAT` + 突发/持续 2–8 m NLOS 跳变 + **欺骗性极小协方差**（含持续 ≥ 6 s 的持续假固定解） | 压测第 2/3/4 层及距离界重捕获门禁，验证假固定解不被放行 |
+| **Zone B：建筑峡谷** | 两侧楼宇走廊 | 东向 5 m 假固定解与虚假小协方差。可选 `quality_transitions` 在入峡谷前增加 Float 和 Single 路段 | 压测第 2/3/4 层及距离界重捕获门禁，验证假固定解不被放行 |
 | **Zone C：长隧道/室内** | 30–50 m 屋顶遮挡 | `NO_FIX` 完全断连 30–60 s 后驶出重获 `RTK_FIX` | 压测 LIO 保持、回环、**`Huber`+强制重线性化无死锁拉回**、以及局部 `odom` 无跳变 |
 | **Zone D：坡道/颠簸** | 连续起伏坡道 | 四足大俯仰/横滚步态 + `RTK_FIX` | 定量消融 **3D 杆臂补偿 ON vs OFF** |
 

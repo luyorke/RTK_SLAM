@@ -99,13 +99,15 @@ def _in_bounds(pos: np.ndarray, bounds: dict) -> bool:
 class RtkDegraderCore:
     """Deterministic spatial-zone RTK noise, lever-arm, multipath and denial injector."""
 
-    def __init__(self, config: dict):
+    def __init__(self, config: dict, quality_transitions: bool = False):
         self.config = config
         self.origin_lla: Tuple[float, float, float] = tuple(config["origin_lla"])
         self.lever_arm_base = np.array(config.get("lever_arm_base", [0.0, 0.0, 0.0]), dtype=float)
         self.rng = np.random.default_rng(int(config.get("seed", 42)))
         self.default_zone = config["default_open_sky"]
         self.zones = config.get("zones", [])
+        if quality_transitions:
+            self.zones = config["quality_transition_zones"] + self.zones
 
     def _select_zone(self, pos_enu: np.ndarray) -> dict:
         for zone in self.zones:

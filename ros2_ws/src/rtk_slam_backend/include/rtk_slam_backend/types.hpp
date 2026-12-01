@@ -16,6 +16,7 @@ enum class RtkTier {
 struct RawNavSatInput {
   double stamp = 0.0;
   int status = -1;
+  unsigned char covariance_type = 0;  // sensor_msgs/NavSatFix::COVARIANCE_TYPE_UNKNOWN
   double latitude = 0.0;
   double longitude = 0.0;
   double altitude = 0.0;

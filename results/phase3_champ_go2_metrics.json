@@ -1,0 +1,398 @@
+{
+  "full_rtk_slam": {
+    "online": {
+      "n": 11312,
+      "rmse_3d": 0.1355244689112054,
+      "mean_3d": 0.07756876764093566,
+      "rpe_translation_1s_rmse_m": 0.015883840320483757,
+      "rpe_pairs_1s": 11302,
+      "max_3d": 0.4325375764422055,
+      "max_excess_step": 0.16793720374239213,
+      "zones": {
+        "zone_a_open_sky": {
+          "n": 5092,
+          "rmse": 0.02159966925555387,
+          "max": 0.4267574590161628
+        },
+        "zone_b_urban_spoofed_nlos": {
+          "n": 1618,
+          "rmse": 0.1349154040297923,
+          "max": 0.2429605846570863
+        },
+        "zone_c_tunnel_denial": {
+          "n": 3134,
+          "rmse": 0.23687390016150828,
+          "max": 0.4325375764422055
+        },
+        "zone_d_sloped_ramp": {
+          "n": 1468,
+          "rmse": 0.007960958764811298,
+          "max": 0.021702858284627112
+        }
+      }
+    },
+    "offline": {
+      "n": 12156,
+      "rmse_3d": 0.01597574195695043,
+      "mean_3d": 0.012620569829942793,
+      "rpe_translation_1s_rmse_m": 0.005622834113574374,
+      "rpe_pairs_1s": 12146,
+      "max_3d": 0.05028805967953606,
+      "max_excess_step": 0.0,
+      "zones": {
+        "zone_a_open_sky": {
+          "n": 5572,
+          "rmse": 0.00881500900498956,
+          "max": 0.02702443874208041
+        },
+        "approach_float": {
+          "n": 183,
+          "rmse": 0.0068889323937013115,
+          "max": 0.014662914825344524
+        },
+        "approach_single": {
+          "n": 181,
+          "rmse": 0.008383625468630904,
+          "max": 0.022310398342972382
+        },
+        "zone_b_urban_spoofed_nlos": {
+          "n": 1618,
+          "rmse": 0.011258827577918315,
+          "max": 0.02437799272396828
+        },
+        "zone_c_tunnel_denial": {
+          "n": 3134,
+          "rmse": 0.02745641121795231,
+          "max": 0.05028805967953606
+        },
+        "zone_d_sloped_ramp": {
+          "n": 1468,
+          "rmse": 0.007402966664956737,
+          "max": 0.023902061616957813
+        }
+      }
+    }
+  },
+  "ablation_fix_only": {
+    "online": {
+      "n": 11312,
+      "rmse_3d": 0.13552449630842062,
+      "mean_3d": 0.07756942284487947,
+      "rpe_translation_1s_rmse_m": 0.01588440491434328,
+      "rpe_pairs_1s": 11302,
+      "max_3d": 0.4325375764422055,
+      "max_excess_step": 0.16793720374239213,
+      "zones": {
+        "zone_a_open_sky": {
+          "n": 5092,
+          "rmse": 0.021600051133203603,
+          "max": 0.4267574590161628
+        },
+        "zone_b_urban_spoofed_nlos": {
+          "n": 1618,
+          "rmse": 0.1349154040297923,
+          "max": 0.2429605846570863
+        },
+        "zone_c_tunnel_denial": {
+          "n": 3134,
+          "rmse": 0.23687390016150828,
+          "max": 0.4325375764422055
+        },
+        "zone_d_sloped_ramp": {
+          "n": 1468,
+          "rmse": 0.007960958764811298,
+          "max": 0.021702858284627112
+        }
+      }
+    },
+    "offline": {
+      "n": 12156,
+      "rmse_3d": 0.01597574195695043,
+      "mean_3d": 0.012620569829942793,
+      "rpe_translation_1s_rmse_m": 0.005622834113574374,
+      "rpe_pairs_1s": 12146,
+      "max_3d": 0.05028805967953606,
+      "max_excess_step": 0.0,
+      "zones": {
+        "zone_a_open_sky": {
+          "n": 5572,
+          "rmse": 0.00881500900498956,
+          "max": 0.02702443874208041
+        },
+        "approach_float": {
+          "n": 183,
+          "rmse": 0.0068889323937013115,
+          "max": 0.014662914825344524
+        },
+        "approach_single": {
+          "n": 181,
+          "rmse": 0.008383625468630904,
+          "max": 0.022310398342972382
+        },
+        "zone_b_urban_spoofed_nlos": {
+          "n": 1618,
+          "rmse": 0.011258827577918315,
+          "max": 0.02437799272396828
+        },
+        "zone_c_tunnel_denial": {
+          "n": 3134,
+          "rmse": 0.02745641121795231,
+          "max": 0.05028805967953606
+        },
+        "zone_d_sloped_ramp": {
+          "n": 1468,
+          "rmse": 0.007402966664956737,
+          "max": 0.023902061616957813
+        }
+      }
+    }
+  },
+  "ablation_no_outlier_gate": {
+    "online": {
+      "n": 11312,
+      "rmse_3d": 1.857717434698132,
+      "mean_3d": 0.7601606726976765,
+      "rpe_translation_1s_rmse_m": 0.08126368736256058,
+      "rpe_pairs_1s": 11302,
+      "max_3d": 5.034165180418865,
+      "max_excess_step": 0.13215120654406248,
+      "zones": {
+        "zone_a_open_sky": {
+          "n": 5092,
+          "rmse": 0.4180315244168525,
+          "max": 5.007025105270025
+        },
+        "zone_b_urban_spoofed_nlos": {
+          "n": 1618,
+          "rmse": 4.844507481628168,
+          "max": 5.034165180418865
+        },
+        "zone_c_tunnel_denial": {
+          "n": 3134,
+          "rmse": 0.23686256928193294,
+          "max": 0.4325059536347546
+        },
+        "zone_d_sloped_ramp": {
+          "n": 1468,
+          "rmse": 0.007960904618097899,
+          "max": 0.02170276568621026
+        }
+      }
+    },
+    "offline": {
+      "n": 12156,
+      "rmse_3d": 1.8018370496793625,
+      "mean_3d": 0.676391622966773,
+      "rpe_translation_1s_rmse_m": 0.10561522488116563,
+      "rpe_pairs_1s": 12146,
+      "max_3d": 5.021123052641062,
+      "max_excess_step": 1.7974295064126804,
+      "zones": {
+        "zone_a_open_sky": {
+          "n": 5572,
+          "rmse": 0.1940815039882758,
+          "max": 2.0894745758072086
+        },
+        "approach_float": {
+          "n": 183,
+          "rmse": 0.006873031038606153,
+          "max": 0.014626497384043145
+        },
+        "approach_single": {
+          "n": 181,
+          "rmse": 0.008365575190253103,
+          "max": 0.022344161965092924
+        },
+        "zone_b_urban_spoofed_nlos": {
+          "n": 1618,
+          "rmse": 4.925497314964686,
+          "max": 5.021123052641062
+        },
+        "zone_c_tunnel_denial": {
+          "n": 3134,
+          "rmse": 0.027441120511168253,
+          "max": 0.05026787720986788
+        },
+        "zone_d_sloped_ramp": {
+          "n": 1468,
+          "rmse": 0.007402982619480324,
+          "max": 0.023902071721642524
+        }
+      }
+    }
+  },
+  "ablation_pure_lio": {
+    "online": {
+      "n": 11312,
+      "rmse_3d": 0.5000063437532705,
+      "mean_3d": 0.45970944081818865,
+      "rpe_translation_1s_rmse_m": 0.004901174154327713,
+      "rpe_pairs_1s": 11302,
+      "max_3d": 0.7628069217078638,
+      "max_excess_step": 0.0,
+      "zones": {
+        "zone_a_open_sky": {
+          "n": 5092,
+          "rmse": 0.554053243872021,
+          "max": 0.7628069217078638
+        },
+        "zone_b_urban_spoofed_nlos": {
+          "n": 1618,
+          "rmse": 0.23915000568810618,
+          "max": 0.3377908675785808
+        },
+        "zone_c_tunnel_denial": {
+          "n": 3134,
+          "rmse": 0.5706268134069423,
+          "max": 0.7486609633234306
+        },
+        "zone_d_sloped_ramp": {
+          "n": 1468,
+          "rmse": 0.3217162354070055,
+          "max": 0.33912427522996125
+        }
+      }
+    },
+    "offline": {
+      "n": 12156,
+      "rmse_3d": 0.4823893929481508,
+      "mean_3d": 0.42943187953405954,
+      "rpe_translation_1s_rmse_m": 0.004912470295245935,
+      "rpe_pairs_1s": 12146,
+      "max_3d": 0.7628069217078638,
+      "max_excess_step": 0.0,
+      "zones": {
+        "zone_a_open_sky": {
+          "n": 5572,
+          "rmse": 0.5296807621647737,
+          "max": 0.7628069217078638
+        },
+        "approach_float": {
+          "n": 183,
+          "rmse": 0.024676986453412056,
+          "max": 0.036519950384256636
+        },
+        "approach_single": {
+          "n": 181,
+          "rmse": 0.04328255259478532,
+          "max": 0.05649078613832597
+        },
+        "zone_b_urban_spoofed_nlos": {
+          "n": 1618,
+          "rmse": 0.23915000568810618,
+          "max": 0.3377908675785808
+        },
+        "zone_c_tunnel_denial": {
+          "n": 3134,
+          "rmse": 0.5706268134069423,
+          "max": 0.7486609633234306
+        },
+        "zone_d_sloped_ramp": {
+          "n": 1468,
+          "rmse": 0.3217162354070055,
+          "max": 0.33912427522996125
+        }
+      }
+    }
+  },
+  "bag_observations": {
+    "zones": {
+      "zone_a_open_sky": {
+        "status_counts": {
+          "2": 2790
+        },
+        "decisions": {
+          "skipped": 467,
+          "accepted": 2323
+        },
+        "antenna_rmse_3d_m": 0.020704084062903312,
+        "antenna_mean_error_enu_m": [
+          -6.595652694557343e-05,
+          -0.00012598387231597578,
+          -0.0006152877175983624
+        ]
+      },
+      "approach_float": {
+        "status_counts": {
+          "1": 91
+        },
+        "decisions": {
+          "skipped": 91
+        },
+        "antenna_rmse_3d_m": 0.795962277138021,
+        "antenna_mean_error_enu_m": [
+          0.0427628360373288,
+          -0.022335832965934176,
+          -0.07029973553709602
+        ]
+      },
+      "approach_single": {
+        "status_counts": {
+          "0": 91
+        },
+        "decisions": {
+          "rejected": 91
+        },
+        "antenna_rmse_3d_m": 5.110972702277538,
+        "antenna_mean_error_enu_m": [
+          -0.1334254343159832,
+          -0.16641994419116968,
+          0.20808455957523314
+        ]
+      },
+      "zone_b_urban_spoofed_nlos": {
+        "status_counts": {
+          "2": 809
+        },
+        "decisions": {
+          "rejected": 809
+        },
+        "antenna_rmse_3d_m": 5.003395607515214,
+        "antenna_mean_error_enu_m": [
+          5.001906730606755,
+          0.0012302796006228535,
+          -0.002374528797439219
+        ]
+      },
+      "zone_c_tunnel_denial": {
+        "status_counts": {
+          "-1": 1566
+        },
+        "decisions": {
+          "rejected": 1566
+        }
+      },
+      "zone_d_sloped_ramp": {
+        "status_counts": {
+          "2": 734
+        },
+        "decisions": {
+          "accepted": 435,
+          "skipped": 299
+        },
+        "antenna_rmse_3d_m": 0.020086407114136753,
+        "antenna_mean_error_enu_m": [
+          -7.535396341213519e-05,
+          6.953029822077904e-05,
+          -0.000755346181025987
+        ]
+      }
+    },
+    "standalone_available": 4515,
+    "standalone_antenna_rmse_3d_m": 2.241693479835421,
+    "joint_excursion_rad": {
+      "rf_hip_joint": 0.2844973131374289,
+      "lf_lower_leg_joint": 0.32459757023003366,
+      "rf_lower_leg_joint": 0.27106427077433093,
+      "lf_upper_leg_joint": 0.5072774108543854,
+      "rh_hip_joint": 0.22388956354605138,
+      "rf_upper_leg_joint": 0.5469732181011313,
+      "rh_upper_leg_joint": 0.5877346710151343,
+      "rh_lower_leg_joint": 0.32574640044299485,
+      "lh_hip_joint": 0.23237841226436817,
+      "lf_hip_joint": 0.24861632390885102,
+      "lh_upper_leg_joint": 0.5736845264322081,
+      "lh_lower_leg_joint": 0.27768710490597837
+    }
+  }
+}

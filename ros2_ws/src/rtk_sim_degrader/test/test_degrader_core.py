@@ -89,3 +89,15 @@ def test_zone_c_complete_denial():
     assert fix_out is not None
     assert fix_out.zone_name == "zone_a_open_sky"
     assert fix_out.status == 2
+
+
+def test_quality_transition_profile_keeps_reference_route_unchanged():
+    cfg = _load_default_cfg()
+    reference = RtkDegraderCore(cfg)
+    transition = RtkDegraderCore(cfg, quality_transitions=True)
+    for x, status, sigma in [(4, 2, 0.01), (6, 1, 0.35), (8, 0, 2.0), (10, 2, 0.01)]:
+        point = np.array([x, 0, 0.35])
+        assert reference.step(x, point, np.eye(3)).status == 2
+        fix = transition.step(x, point, np.eye(3))
+        assert fix.status == status
+        assert np.allclose(np.diag(np.reshape(fix.position_covariance, (3, 3)))[:2], sigma ** 2)
