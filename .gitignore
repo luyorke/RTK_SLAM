@@ -12,6 +12,7 @@ data/
 *.mcap
 *.pcd
 *.ply
+*.tar.zst
 
 # Python / C++ / OS / Editor scratch
 __pycache__/

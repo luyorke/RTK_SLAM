@@ -1,0 +1,253 @@
+{
+  "generated_at": "2026-12-06",
+  "platform": "ROS 2 Humble (Ubuntu 22.04 WSL2, CPU-only, 12 cores, 9.7 GiB RAM)",
+  "public_dataset": {
+    "name": "Willyzw/rtk-slam-dataset (Construction Seq.1 + Stadtgarten Seq.1)",
+    "evaluator": "Willyzw/rtk-slam-eval/eval/eval.py",
+    "primary_metric": "Unaligned Online Global 3D RMSE [m]",
+    "construction_seq1": {
+      "ours": {
+        "online": 0.215,
+        "offline": 0.225,
+        "se3": 0.214,
+        "gap_pct": 5,
+        "matched": "16/16",
+        "source": "measured (phase2_dataset_metrics.json)"
+      },
+      "fast_lio_sam": {
+        "online": 0.256,
+        "offline": 0.248,
+        "se3": 0.22,
+        "gap_pct": 11,
+        "matched": "16/16",
+        "source": "official_paper"
+      },
+      "mola_3_6": {
+        "online": 0.536,
+        "offline": 0.536,
+        "se3": 0.234,
+        "gap_pct": 56,
+        "matched": "16/16",
+        "max_rss_gib": 3.19,
+        "wall_s": 339.5,
+        "note": "offline mola-sm-lc-cli degraded to 8.753 m due to indoor/outdoor GNSS pull"
+      },
+      "glim_1_2_cpu": {
+        "online": 0.695,
+        "offline": 0.288,
+        "se3": 0.226,
+        "gap_pct": 22,
+        "matched": "16/16",
+        "source": "measured (libodometry_estimation_cpu + glim_ext)"
+      },
+      "okvis_lvig": {
+        "online": 0.76,
+        "offline": 0.321,
+        "se3": 0.227,
+        "gap_pct": 29,
+        "source": "official_paper"
+      },
+      "okvis_vig": {
+        "online": 1.437,
+        "offline": 0.788,
+        "se3": 0.579,
+        "gap_pct": 27,
+        "source": "official_paper"
+      },
+      "lio_sam_mid360": {
+        "online": 2125.743,
+        "offline": 2447.408,
+        "se3": 2372.622,
+        "status": "diverged_indoors",
+        "startup_yaw_deg": -14.68
+      },
+      "rtk_standalone": {
+        "rmse_3d": 12.005
+      }
+    },
+    "stadtgarten_seq1": {
+      "ours": {
+        "online": 0.249,
+        "offline": 0.082,
+        "se3": 0.078,
+        "gap_pct": 5,
+        "matched": "36/36",
+        "source": "measured (phase2_dataset_metrics.json)"
+      },
+      "fast_lio_sam": {
+        "online": 0.162,
+        "offline": 0.068,
+        "se3": 0.065,
+        "gap_pct": 4,
+        "matched": "36/36",
+        "source": "official_paper"
+      },
+      "mola_3_6": {
+        "online": 3.312,
+        "offline": 3.3,
+        "se3": 1.086,
+        "gap_pct": 67,
+        "matched": "36/36",
+        "max_rss_gib": 3.51,
+        "wall_s": 589.0
+      },
+      "glim_1_2_cpu": {
+        "online": 37.07,
+        "offline": 15.562,
+        "se3": 14.12,
+        "gap_pct": 9,
+        "matched": "36/36",
+        "note": "CPU frontend longitudinal slip (+50 m) at t~820s under canopy corridor"
+      },
+      "okvis_lvig": {
+        "online": 4.103,
+        "offline": 0.068,
+        "se3": 0.06,
+        "gap_pct": 11,
+        "source": "official_paper"
+      },
+      "okvis_vig": {
+        "online": 3.276,
+        "offline": 0.189,
+        "se3": 0.185,
+        "gap_pct": 2,
+        "source": "official_paper"
+      },
+      "lio_sam_mid360": {
+        "online": 2027.139,
+        "offline": 4039.828,
+        "status": "diverged_and_segfaulted_at_721.6s",
+        "matched": "13/36",
+        "startup_yaw_deg": 69.53
+      },
+      "rtk_standalone": {
+        "rmse_3d": 13.975
+      }
+    }
+  },
+  "real_dataset": {
+    "name": "run-20261201-110651 (Hangzhou 676 m loop, Livox Mid-360 + 200 Hz IMU + 10 Hz single-antenna S-RTK)",
+    "ours": {
+      "online_rmse_3d": 0.0726,
+      "online_rmse_xy": 0.0449,
+      "online_rmse_z": 0.0571,
+      "offline_rmse_3d": 0.0623,
+      "offline_rmse_xy": 0.0386,
+      "offline_rmse_z": 0.049,
+      "median_3d": 0.0318,
+      "voxels_020m": 1144743,
+      "wall_closure_med_m": 0.1041,
+      "closure_lt20_pct": 76.15,
+      "ram_gib": 0.22,
+      "speed_rt": ">2.0x",
+      "multipath_t580_pull": "0 cm (rejected)"
+    },
+    "fast_lio_sam_righttr": {
+      "online_rmse_3d": 0.16,
+      "online_rmse_xy": 0.129,
+      "online_rmse_z": 0.094,
+      "offline_rmse_3d": 0.143,
+      "offline_rmse_xy": 0.119,
+      "offline_rmse_z": 0.079,
+      "ram_gib": 2.93,
+      "speed_rt": "~1.2x",
+      "multipath_t580_pull": "-26.3 cm (peak 40.5 cm)",
+      "pointcloud_rerun": {
+        "source": "RightTr/FAST-LIO-SAM@bfe9453c55e9 real rerun (intermediate dumps cleaned)",
+        "keyframes": 625,
+        "voxels_020m": 596770,
+        "offline_dt_0160": {
+          "matched": 6313,
+          "rmse_3d": 0.13337661974678242,
+          "rmse_xy": 0.10683413202615953,
+          "rmse_z": 0.07984854995110996
+        },
+        "note": "Separate rerun with native pointcloud export; original metrics retained. Assisted heading; consistency against input RTK."
+      }
+    },
+    "mola_3_6": {
+      "online_rmse_3d": 0.38,
+      "online_rmse_xy": 0.2426,
+      "online_rmse_z": 0.2925,
+      "offline_rmse_3d": 0.2081,
+      "offline_rmse_xy": 0.1667,
+      "offline_rmse_z": 0.1245,
+      "voxels_020m": 1068221,
+      "wall_closure_med_m": 0.0844,
+      "closure_lt20_pct": 80.76,
+      "ram_gib": 3.55,
+      "speed_rt": "~1.0-1.3x",
+      "auto_yaw_deg": -81.38
+    },
+    "glim_1_2_cpu": {
+      "online_rmse_3d": 1.8831,
+      "offline_rmse_3d": 0.3493,
+      "offline_rmse_xy": 0.2479,
+      "offline_rmse_z": 0.2461,
+      "voxels_020m": 1126976,
+      "wall_closure_med_m": 0.0751,
+      "closure_lt20_pct": 82.22,
+      "ram_gib": 4.1,
+      "speed_rt": "<1.0x"
+    },
+    "lio_sam_mid360": {
+      "online_rmse_3d": 0.3046,
+      "online_rmse_xy": 0.2923,
+      "online_rmse_z": 0.0856,
+      "offline_rmse_3d": 0.2938,
+      "offline_rmse_xy": 0.28,
+      "offline_rmse_z": 0.0891,
+      "voxels_020m": 1368223,
+      "wall_closure_med_m": 0.082,
+      "closure_lt20_pct": 78.42,
+      "ram_gib": 0.8,
+      "speed_rt": "~1.0x",
+      "startup_yaw_deg": -81.12
+    },
+    "sideview_layering_and_multipath_audit": {
+      "date": "2026-12-06",
+      "method": "Zero post-hoc SE(3) alignment; identical 3,158 Mid-360 body scans projected by raw global ENU trajectories of all 5 full-length 632 s reruns; split Pass 1 (0~316 s) vs Pass 2 (316~632 s); flat road Z layering (N in [-1.5, +2.5] m) + horizontal wall slice (Z in [2.2, 5.2] m) + t=580.40 s real -38.6 cm multipath window",
+      "input_srtk_pass2_minus_pass1_drift_cm": {
+        "north_road_65_cells_signed_med": -6.1,
+        "north_road_65_cells_abs_med": 7.3,
+        "all_262_cells_signed_med": -5.0,
+        "all_262_cells_abs_med": 7.2,
+        "all_262_cells_abs_p90": 11.1
+      },
+      "raw_srtk_multipath_t580_4s_cm": -38.6,
+      "schemes": {
+        "ours": {
+          "rmse_3d_cm": 6.35, "rmse_xy_cm": 3.96, "rmse_z_cm": 4.97, "dt_used_s": 0.16,
+          "ground_dz_med_cm": 7.20, "ground_dz_p90_cm": 11.39, "ground_dz_mean_signed_cm": -6.43, "road_p90_p10_thick_med_cm": 21.00,
+          "wall_xy_med_cm": 2.09, "wall_xy_p90_cm": 7.16, "wall_lt15_pct": 97.03,
+          "multipath_t580_net_pull_cm": 0.0, "multipath_t580_trough_cm": 0.0
+        },
+        "fast_lio_sam_righttr": {
+          "rmse_3d_cm": 13.54, "rmse_xy_cm": 12.89, "rmse_z_cm": 4.15, "dt_used_s": 0.0,
+          "ground_dz_med_cm": 6.12, "ground_dz_p90_cm": 10.23, "ground_dz_mean_signed_cm": -5.23, "road_p90_p10_thick_med_cm": 21.11,
+          "wall_xy_med_cm": 2.09, "wall_xy_p90_cm": 6.91, "wall_lt15_pct": 97.32,
+          "multipath_t580_net_pull_cm": -26.1, "multipath_t580_trough_cm": -29.4
+        },
+        "mola_3_6": {
+          "rmse_3d_cm": 18.95, "rmse_xy_cm": 15.54, "rmse_z_cm": 10.84, "dt_used_s": 0.0,
+          "ground_dz_med_cm": 1.72, "ground_dz_p90_cm": 4.76, "ground_dz_mean_signed_cm": 0.81, "road_p90_p10_thick_med_cm": 18.33,
+          "wall_xy_med_cm": 2.15, "wall_xy_p90_cm": 7.62, "wall_lt15_pct": 96.65,
+          "multipath_t580_net_pull_cm": -34.8, "multipath_t580_trough_cm": -52.6
+        },
+        "lio_sam_mid360": {
+          "rmse_3d_cm": 33.49, "rmse_xy_cm": 30.95, "rmse_z_cm": 12.81, "dt_used_s": 0.16,
+          "ground_dz_med_cm": 1.64, "ground_dz_p90_cm": 4.33, "ground_dz_mean_signed_cm": -0.49, "road_p90_p10_thick_med_cm": 11.94,
+          "wall_xy_med_cm": 2.07, "wall_xy_p90_cm": 6.47, "wall_lt15_pct": 97.91,
+          "multipath_t580_net_pull_cm": -34.9, "multipath_t580_trough_cm": -38.4
+        },
+        "glim_1_2_cpu": {
+          "rmse_3d_cm": 54.77, "rmse_xy_cm": 16.16, "rmse_z_cm": 52.34, "dt_used_s": 0.16,
+          "ground_dz_med_cm": 2.18, "ground_dz_p90_cm": 12.22, "ground_dz_mean_signed_cm": 2.09, "road_p90_p10_thick_med_cm": 14.92,
+          "wall_xy_med_cm": 2.11, "wall_xy_p90_cm": 6.89, "wall_lt15_pct": 97.46,
+          "multipath_t580_net_pull_cm": -28.8, "multipath_t580_trough_cm": -3.2,
+          "note": "West hill globally warped +0.65~0.85 m above S-RTK reference"
+        }
+      }
+    }
+  }
+}

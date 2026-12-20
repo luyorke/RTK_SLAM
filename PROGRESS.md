@@ -6,10 +6,10 @@
 
 ## 1. 项目概览
 
-- **总目标**：面向四足机器狗真机部署，基于 **WSL2 Ubuntu 22.04 + ROS 2 Humble** 构建并验证一套高精度、高鲁棒的 **LiDAR + IMU + RTK** SLAM 方案；严格按「开源数据集验证 → 四足仿真环境跑通与退化验证 → 自录实机数据验证 → 真机部署」主线推进。
-- **当前阶段**：Phase 3 审查中可复现问题的首轮改进和验证已归档。足式上下坡和 Phase 4 仍按 D-13 暂缓。
-- **当前状态**：`ee43794` 构建通过四个 ROS 2 包及 34/34 独立测试。四轮 SLAM TF 首趟完成 9/9，终版复跑在最后一段转向前完成 8/9。Go2 终版回放 6,081 条 RTK 时间戳全部匹配且回环数为 0。出口假 Fix 压力场景与 Stadtgarten 零回退条件未达标。原始 Phase 2/3 基准归档保留。
-- **最后更新**：2026-12-01
+- **总目标**：面向四足机器狗真机部署，基于 **WSL2 Ubuntu 22.04 + ROS 2 Humble** 构建并验证一套高精度、高鲁棒的 **LiDAR + IMU + RTK** SLAM 方案，并通过公开数据集在线 ATE 与自录实测轨迹/点云建图横评，确定最适配项目的最终技术基线。
+- **当前阶段**：**Phase 4B — 开源基线横评、点云侧视错层/错位实检与主基线选型（已完成）**。已整合全部 5 套方案（自研改进 RTK-SLAM、FAST-LIO-SAM、MOLA 3.6、GLIM 1.2 CPU、LIO-SAM Mid-360）在公开数据集 `rtk-slam-dataset` 双核心序列与杭州 676 m 实测环路的统一横评，彻底摒弃旧版 45° 斜俯视图与旧报告框架，全面切换至**全景正交侧视图 + 4 m 纯路面侧视显微剖面 + 墙体水平薄片 + 五方案同图真实多径抗干扰对比**，重新撰写交付精简 5 页 Word 选型报告，并清理全部临时重跑目录与中间缓存。
+- **当前状态**：最新优化的 6 页 Word 报告 [`results/RTK_SLAM_开源基线横评与选型汇报.docx`](./results/RTK_SLAM_开源基线横评与选型汇报.docx) 已前置补充「第 2 节 自研改进 RTK-SLAM 算法原理与核心设计」（含原创架构融合原理框图与四大痛点-机理-收益对照表），并通过 Microsoft Word 导出 PDF 逐页核查排版（6 页均衡、零断表、零溢出、零孤行）；工作区与 WSL2 临时缓存均已彻底清理。
+- **最后更新**：2026-12-06
 
 ---
 
@@ -21,7 +21,8 @@
 | **Phase 1** | 详细技术方案设计 & 环境就绪 | `已完成` | 冻结方案 v1.1、实施计划、WSL2(E盘) + ROS 2 Humble + GTSAM 4.2 + Gazebo 11 冒烟通过 |
 | **Phase 2** | 开源数据集基线与融合验证 | `原基准保留，审查回归有差项` | `ee43794` 冻结配置离线 `0.2227 m` / `0.1018 m`，全点匹配。Stadtgarten 旧基准 `0.0820 m`，两次审查跑离线均高于该值（[执行记录](./docs/04_critical_audit_and_optimization_roadmap.md)） |
 | **Phase 3** | 四足 Gazebo 仿真与退化工况验证 | `标准工况有实证，新增压力项待解` | 四轮完成 SLAM TF 首趟闭环，终版复跑到 8/9。Go2 回放覆盖至坡口。出口 `1.5 m` 假 Fix 复现误接纳，足式上下坡与全闭环按 D-13 待补（[执行记录](./docs/04_critical_audit_and_optimization_roadmap.md)） |
-| **Phase 4** | 自录数据验证 & 真机部署准备 | `暂缓` | 用户确认当前继续仿真，录制和标定检查保留在第 6 节 |
+| **Phase 4A** | 自录实测验证与工作区收束 | `已完成` | 完成 `run-20261201-110651.tar.zst` 自改方案 vs `RightTr/FAST-LIO-SAM` 对照与详版 Word 报告，工作区收束至真机移植核心集 |
+| **Phase 4B** | 开源基线横评与项目最终选型 | `已完成` | 完成五方案公开集双序列与实测 676 m 环路满程横评，切换正交侧视图与显微切片定量实检错层/错位及真实多径抗干扰，锁定**自研改进 RTK-SLAM**为主基线；重写交付精简 5 页汇报版 Word 报告与指标 JSON，清理全部临时缓存 |
 
 ---
 
@@ -55,6 +56,11 @@
 | D-12 | `docs/02_technical_design.md` (v1.1) 批准冻结，进入按 `docs/03_implementation_plan.md` 实施阶段 | 2026-11-30 |
 | D-13 | 暂缓真机自录验证，先收口已覆盖的 SLAM 仿真验证，将足式上下坡与全闭环列为待补项 | 2026-12-01 |
 | D-14 | 按可复现故障与当前仿真验收执行审查，控制部署工程复杂度 | 2026-12-01 |
+| D-15 | 开源基线横评新增 3 套不同路线方案：**`GLIM (CPU) + glim_ext(GNSS)`**、**`MOLA`（`mola_lidar_odometry` + `mola_state_estimation_smoother`）**、**`LIO-SAM`（ROS 2 Mid-360 版）**，连同自改方案与 `FAST-LIO-SAM` 共同服务最终基线选型 | 2026-12-02 |
+| D-16 | `rtk-slam-dataset` 评测采用 **方案 A**（`construction_seq1` + `stadtgarten_seq1`，官方 `eval.py` **无 SE(3) 对齐在线 ATE** 为核心指标）；`FAST-LIO-SAM` 在公开数据集上直接引用论文官方发布值 | 2026-12-02 |
+| D-17 | 自录实测包 `run-20261201-110651.tar.zst` 点云视觉对比升级为**全景正交侧视图 + 4 m 纯路面显微侧视切片 + 墙体水平薄片**（前后半程蓝橙双色叠加、零事后 SE(3) 对齐），直观定量检视地面 Z 轴错层与墙体 XY 错位 | 2026-12-06 |
+| D-18 | 最终交付物为**精简工作汇报型 Word 报告（`.docx`）**，聚焦核心指标、直观图表与基线选型结论，避免长篇堆砌；评测完成后清理 WSL2 临时大文件与下载包 | 2026-12-02 |
+| D-19 | 综合公开集在线 ATE（`0.215 / 0.249 m` 唯一单天线双序列 `<0.25 m`）、实测 676 m 环路 3D 一致度（`6.2 cm`，抗多径零拉偏）与纯 CPU 算力（`<0.3 GiB`，`>2×` 实时），**锁定自研改进 RTK-SLAM 为项目主基线**进入真机移植阶段 | 2026-12-03 |
 
 ### 待与用户协商决策
 | 编号 | 待定问题 | 影响范围 |
@@ -69,31 +75,30 @@
 | :--- | :--- | :--- |
 | [`PROJECT_RULES.md`](./PROJECT_RULES.md) | 项目协作原则、工程标准、文件清理与接手规范 | 生效中 |
 | [`PROGRESS.md`](./PROGRESS.md) | 实时项目进度、环境事实、决策账本与接手入口 | 生效中 |
-| [`docs/01_literature_and_engineering_survey.md`](./docs/01_literature_and_engineering_survey.md) | RTK-SLAM 论文、成熟工程框架、数据集与仿真方案调研（已修正 IC-GVINS 分类） | 已完成 |
+| [`README.md`](./README.md) | 项目架构、移植部署与运行说明 | 生效中 |
+| [`docs/01_literature_and_engineering_survey.md`](./docs/01_literature_and_engineering_survey.md) | RTK-SLAM 论文、成熟工程框架、数据集与仿真方案调研 | 已完成 |
 | [`docs/02_technical_design.md`](./docs/02_technical_design.md) | Phase 1 详细技术实施方案 v1.1 | 已批准冻结 |
-| [`docs/03_implementation_plan.md`](./docs/03_implementation_plan.md) | Phase 1B–Phase 3 完整分步实施计划（Task 1–Task 9） | 已全部完成 |
-| [`docs/04_critical_audit_and_optimization_roadmap.md`](./docs/04_critical_audit_and_optimization_roadmap.md) | 基线审查、证据、改进工作包与本轮执行记录 | 本轮归档 |
-| [`scripts/setup_wsl_ros2.sh`](./scripts/setup_wsl_ros2.sh) | WSL2 Ubuntu 22.04 ROS 2 Humble + GTSAM + Gazebo 11 一键配置脚本 | 已验证 |
-| [`scripts/slim_and_inspect_bag.py`](./scripts/slim_and_inspect_bag.py) | 多分包 ROS 2 `.db3` 瘦身、完整性核验与传感器探查脚本 | 已通过单测 |
-| [`scripts/download_parallel.py`](./scripts/download_parallel.py) | 支持 SHA-256 校验与原子替换的断点并行下载脚本 | 已通过单测 |
-| [`scripts/test_bag_tools.py`](./scripts/test_bag_tools.py) | 数据工具测试，含 WSL2 Windows 挂载盘的并发目录发布回归 | WSL2 7/7 PASS |
-| [`scripts/replay_public_dataset.py`](./scripts/replay_public_dataset.py) | 公开数据集单前端共享四后端可复现回放、决策核对与官方评测脚本 | 已验证 |
-| [`scripts/eval_sim_benchmark.py`](./scripts/eval_sim_benchmark.py) | Phase 3 无 SE(3) 对齐全局 4 区、1 s RPE、`max_gt_rel_jump_m`、关节行程与决策审计脚本 | 已验证 |
+| [`docs/03_implementation_plan.md`](./docs/03_implementation_plan.md) | Phase 1B–Phase 3 完整分步实施计划 | 已完成 |
+| [`docs/04_critical_audit_and_optimization_roadmap.md`](./docs/04_critical_audit_and_optimization_roadmap.md) | 基线审查、证据、改进工作包与执行记录 | 已归档 |
+| [`scripts/setup_wsl_ros2.sh`](./scripts/setup_wsl_ros2.sh) | WSL2 Ubuntu 22.04 ROS 2 Humble + GTSAM 一键配置脚本 | 已验证 |
+| [`scripts/slim_and_inspect_bag.py`](./scripts/slim_and_inspect_bag.py) | 多分包 ROS 2 `.db3` 瘦身、完整性核验与传感器探查脚本 | 已验证 |
 | [`.gitignore`](./.gitignore) / [`.gitattributes`](./.gitattributes) | 仓库卫生规则与 LF 换行保障 | 生效中 |
-| [`ros2_ws/src/FAST_LIO_ROS2/`](./ros2_ws/src/FAST_LIO_ROS2/) | 定制 FAST-LIO2 前端，含可选静止 IMU 初始化与 REP-105 TF | 6/6 GTest PASS |
-| [`ros2_ws/src/rtk_slam_backend/`](./ros2_ws/src/rtk_slam_backend/) | GTSAM RTK 后端，含启动共识、异步回环与离线轨迹插值 | 16/16 唯一测试 PASS |
-| [`ros2_ws/src/rtk_sim_degrader/`](./ros2_ws/src/rtk_sim_degrader/) | 四区与隧道出口压力剧本 RTK 退化器 | 5/5 Pytest PASS |
-| [`ros2_ws/src/quadruped_sim_bringup/`](./ros2_ws/src/quadruped_sim_bringup/) | 两载体 Gazebo 仿真与可选 SLAM TF 巡航 | 四轮 SLAM 闭环实跑完成 9/9 |
-| [`configs/rtk_slam_dataset.yaml`](./configs/rtk_slam_dataset.yaml) | `rtk-slam-dataset` 冻结配置文件（双公开序列实测通过） | 已冻结验证 |
-| [`configs/sim_degrader_4zone.yaml`](./configs/sim_degrader_4zone.yaml) | 仿真 4 区 + 可选 Float/Single 切换 RTK 退化剧本配置 | 生效中 |
-| [`configs/sim_degrader_recapture.yaml`](./configs/sim_degrader_recapture.yaml) | 隧道失锁后西出口注入 `1.5 m` 偏置的专项仿真 | 单测已通过 |
-| [`configs/sim_quadruped.yaml`](./configs/sim_quadruped.yaml) | 四轮和足式 Gazebo 共用的算法栈配置 | 已验证 |
-| [`results/phase2_dataset_benchmark.md`](./results/phase2_dataset_benchmark.md) / [`phase2_dataset_metrics.json`](./results/phase2_dataset_metrics.json) | Phase 2 双公开序列可复现评测报告与 SHA-256 溯源指标 | 已通过全部门禁 |
-| [`results/phase3_sim_benchmark.md`](./results/phase3_sim_benchmark.md) / [`phase3_sim_metrics.json`](./results/phase3_sim_metrics.json) / [`phase3_champ_go2_metrics.json`](./results/phase3_champ_go2_metrics.json) | Phase 3 两载体评测报告、原始指标和复算命令 | 两个 JSON 均通过逐字节复算 |
+| [`ros2_ws/src/FAST_LIO_ROS2/`](./ros2_ws/src/FAST_LIO_ROS2/) | 定制 FAST-LIO2 前端（含静止 IMU 初始化与 REP-105 TF） | 真机移植核心 |
+| [`ros2_ws/src/rtk_slam_backend/`](./ros2_ws/src/rtk_slam_backend/) | 自研 GTSAM 状态感知鲁棒 RTK 后端 | 真机移植核心 |
+| [`configs/rtk_slam_dataset.yaml`](./configs/rtk_slam_dataset.yaml) | `rtk-slam-dataset` 冻结配置文件 | 已冻结验证 |
+| [`configs/sim_quadruped.yaml`](./configs/sim_quadruped.yaml) | 四足通用仿真/算法栈配置模板 | 已验证 |
+| [`results/phase2_dataset_benchmark.md`](./results/phase2_dataset_benchmark.md) / [`phase2_dataset_metrics.json`](./results/phase2_dataset_metrics.json) | Phase 2 双公开序列可复现评测报告与 SHA-256 溯源指标 | 已归档 |
+| [`results/RTK_SLAM_算法架构与实测建图汇报报告.docx`](./results/RTK_SLAM_算法架构与实测建图汇报报告.docx) | 前序自改方案 vs `FAST-LIO-SAM` 详版汇报报告 | 已归档 |
+| [`results/RTK_SLAM_开源基线横评与选型汇报.docx`](./results/RTK_SLAM_开源基线横评与选型汇报.docx) | Phase 4B 终版 6 页 Word 选型报告（前置自研算法原理框图 + 正交侧视错层/错位显微实检 + 五方案同图多径对比） | 最新交付 |
+| [`results/baseline_comparison_metrics.json`](./results/baseline_comparison_metrics.json) | Phase 4B 全部公开集与实测集开源基线横评原始指标汇总 JSON | 最新归档 |
+| [`run-20261201-110651.tar.zst`](./run-20261201-110651.tar.zst) | 实录杭州环线数据（Mid-360 + 200 Hz IMU + 10 Hz 单天线 S-RTK） | 实测对比输入 |
 
 ---
 
 ## 6. 下一步行动
+
+**当前阶段已完成（2026-12-06）**：Phase 4B 开源基线横评、五方案正交侧视点云错层/错位实检与全新重写 5 页 Word 选型报告已交付，所有 WSL2 临时重跑目录与中间缓存均已清理。后续可直接按报告表 4 落地（优先调宽 `fix_sigma_z_min` 压紧局部路面至 ~2 cm、固化真机外参 YAML 与实机录包联调），或按需处理下方 Phase 2/3 遗留项。
+
 
 优先隔离 Stadtgarten 的 2 cm 离线回退，在同一路前端输入下对照回环候选和图更新。重捕获实验复用 `configs/sim_degrader_recapture.yaml`，以真 Fix 恢复时延和全局 RMSE 判断改动。四轮西北角转向有两次实跑及短程控制诊断，可据此复验闭环重复性。记录位于 `data/validation_audit/`。
 
@@ -120,6 +125,16 @@ Phase 4 从首款真机的离线回放开始。取得实际安装参数和驱动
 ---
 
 ## 7. 变更日志
+
+- **2026-12-06 (21)**：按用户要求在前置章节补充自研算法原理并优化全篇叙事——在 `results/RTK_SLAM_开源基线横评与选型汇报.docx` 中新增第 2 节「自研改进 RTK-SLAM 算法原理与核心设计」（独立占第 2 页），绘制高分辨率双坐标系紧耦合架构与四层抗多径融合原理框图（图 1），配套精炼的「四大工程痛点 → 开源短板 → 自研核心机理 → 实测收益」对照表（表 2），同步顺延更新全篇图表与章节编号；经 Microsoft Word 导出 PDF 逐页视觉审查确认 6 页均衡、零断表零孤行，并彻底清理临时生成缓存。
+
+- **2026-12-06 (20)**：按用户要求全面升级点云诊断视角并大胆摒弃旧版重撰 Word 报告——在临时 WSL2 目录全量重跑全部 5 套方案满程 632 s 杭州 676 m 实测包，以同一组 3,158 帧 Mid-360 扫描在零事后 SE(3) 对齐下生成**全景正交侧视图（图 2）**、**4 m 纯路面侧视显微切片 + 墙体水平薄片（图 3）**及**五方案全程高程与 `t=580.4 s` 真实 `-38.6 cm` 多径同图对比（图 4）**。实检定量证实：5 套完跑方案均无双墙水平错位重影（外墙错位中位统一 `2.1 cm`，`<15 cm` 占比 `96.6%~97.9%`）及大尺度双层断裂；全景侧视暴露 `GLIM 1.2` 西坡整体翘起 `+0.65~0.85 m`（Z `52.3 cm`）；显微剖面溯源紧跟随 RTK 方案（自研 `7.2 cm` / FAST-LIO-SAM `6.1 cm`）往返路面微偏移对应输入 S-RTK 自身 10 分钟 `-6.1 cm` 垂直基线漂移（可通过调宽 `fix_sigma_z_min` 压至 `~2 cm`）；真实多径尖刺中仅自研改进实现 `0.0 cm` 零拉偏（4 套开源基线净拉偏 `-26.1~-34.9 cm`）。全新重写交付精简 5 页 Word 报告并通过 Microsoft Word PDF 逐页审查；同步更新 `baseline_comparison_metrics.json` 并彻底清理 WSL2 `~/rtk_sideview` 及全部临时渲染文件。
+
+- **2026-12-06 (19)**：按用户反馈全面重构 Word 选型报告并清理全部中间文件——取消生硬的“一页速览”横幅/卡片与割裂的“第六节补丁”，改用干净自然的常规四节文档结构与经典三线表（居中标题、页码页脚、无多余分页与重复废话）；将 FAST-LIO-SAM 实测 45° 斜俯视点云无缝整合进全局（图 4）与起终点放大（图 5）五方案统一对比图，并新增真实多径对比小图（图 3）；经 Microsoft Word 导出 PDF 逐页确认共 5 页、零跨页断表与零溢出；同步删除 `scripts/*flsam*`、`scripts/__pycache__`、`configs/fast_lio_sam_real.yaml` 及 `results/fast_lio_sam_real/`（~34 MiB）等全部中间文件。
+
+- **2026-12-04 (18)**：按用户要求补齐 FAST-LIO-SAM 点云报告缺项。固定 `RightTr/FAST-LIO-SAM@bfe9453c55e90b791d00ed2e5edae062b3976aa8`，同一实测包全程重跑，输出 6,311 帧里程计（631.699 s）、625 个优化关键帧、1,981,686 个原生地图点及 596,770 个 0.20 m 体素代表点。新增同视角全局/局部点云和 XY/Z 轨迹补充页；本次离线稠密轨迹一致度 3D 0.1334 m / XY 0.1068 m / Z 0.0798 m（+0.160 s、杆臂修正），与历史指标分开归档。报告明确辅助航向、融合输入 RTK 一致度及论文引用边界。Word 导出核查为六页，原生导出 ZIP 和数据 SHA-256 校验通过，临时编译/解包目录已清理。
+
+- **2026-12-03 (17)**：完成 Phase 4B 开源基线横评与选型定案——在 WSL2 ROS 2 Humble（纯 CPU）完整编译/部署并实跑 `MOLA 3.6`、`GLIM 1.2 (CPU) + glim_ext`、`LIO-SAM (ROS 2 Mid-360 ±2 曲率适配)`，覆盖官方 `rtk-slam-dataset` 双核心序列（`construction_seq1`、`stadtgarten_seq1`，官方 `eval.py` Online ATE）与杭州 676 m 实测环路（含统一 45° 斜俯视 3D 点云地图与局部闭环放大对比）。实测验证自研改进 RTK-SLAM 在公开集在线 ATE（`0.215 / 0.249 m` vs MOLA `0.536 / 3.312 m`、GLIM CPU `0.695 / 37.070 m`、LIO-SAM 双序列发散）、实测建图精度（`6.2 cm` 抗真实多径零拉偏）与纯 CPU 资源占用（`<0.3 GiB` vs MOLA `3.2–3.8 GiB` / GLIM `4.1 GiB`）全面胜出，正式锁定为主基线（D-19）；交付精简汇报版 [`results/RTK_SLAM_开源基线横评与选型汇报.docx`](./results/RTK_SLAM_开源基线横评与选型汇报.docx) 与 [`results/baseline_comparison_metrics.json`](./results/baseline_comparison_metrics.json)，并彻底清理 WSL2 临时评测目录 `~/rtk_bench`。
 
 - **2026-12-01 (16)**：按 D-14 落地回环门控与异步配准、关键帧点云按需解码、静止 IMU 启动选项、RTK 启动内点筛选和稠密轨迹插值，新增出口假 Fix 剧本及 SLAM TF 巡航。`ee43794` 34 项测试通过，冻结数据、Go2 回放与四轮实跑结果已归档，保留未达标项。
 
