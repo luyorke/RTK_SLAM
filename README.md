@@ -48,7 +48,7 @@ RTK_SLAM/
 │   └── rtk_slam_backend/         # 自研 GTSAM 4.2 后端（4-DoF 初始化、3D 杆臂因子、三层门控、异步 GICP 回环）
 ├── configs/
 │   ├── rtk_slam_dataset.yaml     # Livox Mid-360 实机参考配置（公开数据集冻结验证基线）
-│   └── sim_quadruped.yaml        # 40 线机械雷达 + 四足高杆臂参考配置
+│   └── sim_quadruped.yaml        # Gazebo 40 线瞬时扫描仿真配置
 ├── scripts/
 │   ├── slim_and_inspect_bag.py   # 实机 rosbag 探查与瘦身工具（核查点云/IMU/GNSS 字段）
 │   └── setup_wsl_ros2.sh         # Ubuntu 22.04 + ROS 2 Humble 完整环境初始化脚本参考
@@ -115,9 +115,13 @@ colcon test-result --verbose
 
 ## 4. 真机适配步骤（单机 YAML 配置）
 
-复制一份参考模板并按实际车型修改：
-- **Livox Mid-360 固态雷达**：复制 `configs/rtk_slam_dataset.yaml`
-- **多线机械旋转雷达（Velodyne / Hesai / RoboSense / Ouster 等）**：复制 `configs/sim_quadruped.yaml`
+先按驱动输出的消息格式选择[点云预处理分支](ros2_ws/src/FAST_LIO_ROS2/src/preprocess.cpp)，再核对[字段定义](ros2_ws/src/FAST_LIO_ROS2/src/preprocess.h)和点时间单位。
+
+- **Livox Mid-360** 可参考 [rtk_slam_dataset.yaml](configs/rtk_slam_dataset.yaml)。该配置使用带纳秒级 `offset_time` 的 `PointCloud2`，部署时需替换话题和外参。
+- **Velodyne 和 Ouster** 分别核对 `VELO16` 的 `ring`、`time` 和 `OUST64` 的 `ring`、`t` 字段。按实际驱动填写线数、扫描频率和时间单位。
+- **Hesai、RoboSense 等其他驱动** 没有专用解析分支。接入前需验证输出与已有分支的字段、类型和时间语义兼容，或先适配点云格式。
+
+[sim_quadruped.yaml](configs/sim_quadruped.yaml) 仅用于 Gazebo 瞬时扫描仿真，配置为 `deskew_enable: false`、`timestamp_unit: 0`。连续扫描的真机应启用运动去畸变，并根据驱动确认时间单位。
 
 上线前务必逐项核对以下 **6 处真机参数**：
 
