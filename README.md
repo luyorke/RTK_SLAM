@@ -1,9 +1,43 @@
-# RTK-SLAM（真机移植精简版）
+# RTK-SLAM | 四足机器人室外定位与建图
 
-面向四足 / 轮足机器人（如云深处 M20、宇树 Go2 等）室外自主巡检的 **LiDAR + IMU + RTK 紧耦合定位建图系统**。  
-架构采用 **定制 FAST-LIO2 前端（局部连续 `odom → base_link`）+ 自研 GTSAM 4.2 状态感知鲁棒 RTK 因子图后端（全局无漂移 `map → odom`）**，通过单份 YAML 配置文件与具体机器人底盘及雷达外参解耦。
+在建筑遮挡、树荫和室内外过渡路段，RTK 可能失锁或出现位置突跳。系统以 **FAST-LIO2** 生成连续的激光惯性里程计，通过 **GTSAM** 融合单天线 RTK，在恢复定位时检查观测质量，再更新全局轨迹。
 
----
+| [四足机器人外场行走 · 19 秒 MP4](https://github.com/luyorke/RTK_SLAM/raw/refs/heads/main/media/field.mp4) | [导航平台航点跟踪 · 16 秒 MP4](https://github.com/luyorke/RTK_SLAM/raw/refs/heads/main/media/navigation.mp4) |
+| :---: | :---: |
+| [![四足机器人沿园区道路行走](media/field.gif)](https://github.com/luyorke/RTK_SLAM/raw/refs/heads/main/media/field.mp4) | [![导航地图上的机器人位置与航点变化](media/navigation.gif)](https://github.com/luyorke/RTK_SLAM/raw/refs/heads/main/media/navigation.mp4) |
+
+左图为外场跟拍，右图为导航平台的局部地图。点击动图可查看无声片段，分别为原速和 10 倍速。两段录像独立剪辑，展示平台运行过程。下方误差来自公开数据集，园区横评另用一组实录数据。
+
+## 系统与部署
+
+1. [激光惯性前端](ros2_ws/src/FAST_LIO_ROS2) 对点云去畸变，输出连续的 `odom → base_link`，供局部控制使用。
+2. [因子图后端](ros2_ws/src/rtk_slam_backend/src) 用运动轨迹初始化全局位置和航向，补偿天线与 IMU 之间的杆臂。通过[质量门控](ros2_ws/src/rtk_slam_backend/src/rtk_quality_gate.cpp)和[失锁重捕获](ros2_ws/src/rtk_slam_backend/src/recapture_manager.cpp)处理异常，更新 `map → odom`。
+3. 在 ARM64 四足机器人上完成 ROS 2 部署，核验 Mid-360 点云、约 10 Hz 的激光惯性里程计、室外 RTK 固定解和平台状态回传。本仓库提供定位建图算法、配置与评测资料，导航平台单独部署。
+
+## 公开数据集验证
+
+使用 `rtk-slam-dataset` 的两条序列，以控制点计算**未经 SE(3) 事后对齐的全局三维 RMSE**。在线结果只使用当时可获得的数据，离线结果来自全轨迹优化。
+
+| 序列 | 主要场景 | 匹配控制点 | 在线 | 离线 |
+| --- | --- | ---: | ---: | ---: |
+| Construction Seq. 1 | 约 9 分钟室内无 RTK | 16 / 16 | **0.2163 m** | 0.2227 m |
+| Stadtgarten Seq. 1 | 树冠与楼宇遮挡 | 36 / 36 | **0.2638 m** | 0.1018 m |
+
+表中采用[冻结配置复跑记录](docs/04_critical_audit_and_optimization_roadmap.md)（`ee43794`）。[早期基准](results/phase2_dataset_metrics.json)（`9c6b02f`）的在线结果分别为 0.215 m 和 0.249 m，保留用于追踪版本差异。
+
+## 676 m 园区环路对比
+
+用同一份 Mid-360、IMU 和单天线 RTK 记录回放五种方案。约第 580 秒，RTK 高度出现一次 38.6 cm 的向下突跳。本方案拒绝了这次观测。下表同时列出往返路面高度差，便于观察各方法在局部一致性上的表现。
+
+| 方法 | 该次突跳引起的净高度偏移 | 往返路面高度差中位数 |
+| --- | ---: | ---: |
+| RTK-SLAM | 0.0 cm | 7.20 cm |
+| FAST-LIO-SAM | −26.1 cm | 6.12 cm |
+| MOLA 3.6 | −34.8 cm | 1.72 cm |
+| LIO-SAM | −34.9 cm | 1.64 cm |
+| GLIM 1.2 CPU | −28.8 cm | 2.18 cm |
+
+各方法的时间偏移和航向初始化配置见[横评数据](results/baseline_comparison_metrics.json)和[技术报告](results/)。该环路以输入 RTK 作一致性参照，绝对精度以公开集的独立控制点为准。
 
 ## 1. 仓库目录结构
 
@@ -20,6 +54,7 @@ RTK_SLAM/
 │   └── setup_wsl_ros2.sh         # Ubuntu 22.04 + ROS 2 Humble 完整环境初始化脚本参考
 ├── docs/                         # 调研、技术方案 v1.1、实施计划与审查优化路线图
 ├── results/                      # 算法架构与实测建图汇报报告（.docx）及公开基准机读指标
+├── media/                       # 外场行走和导航地图的无声片段与动图
 ├── PROGRESS.md                   # 项目阶段进度与关键决策台账
 └── README.md                     # 本真机移植与部署说明
 ```
@@ -128,8 +163,8 @@ ros2 launch rtk_slam_backend rtk_slam.launch.py \
 
 | 类型 | 名称 | 说明 |
 | :--- | :--- | :--- |
-| TF（局部连续） | `odom → base_link` | 10 Hz，永不跳变，供运控与局部避障使用 |
-| TF（全局校正） | `map → odom` | 10 Hz，由后端 iSAM2 实时更新全局无漂移校正 |
+| TF（局部连续） | `odom → base_link` | 10 Hz，保持局部连续，供运控与局部避障使用 |
+| TF（全局校正） | `map → odom` | 10 Hz，由后端 iSAM2 实时更新全局校正 |
 | 话题 | `/lio/odom` | 前端局部激光惯性里程计（10 Hz） |
 | 话题 | `/rtk_slam/odom_global` | `map` 坐标系下的全局融合里程计（10 Hz） |
 | 话题 | `/rtk_slam/map_cloud` | 全局体素下采样点云地图（1 Hz） |
