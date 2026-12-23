@@ -85,6 +85,7 @@
 | [`PROJECT_RULES.md`](./PROJECT_RULES.md) | 项目协作原则、工程标准、文件清理与接手规范 | 生效中 |
 | [`PROGRESS.md`](./PROGRESS.md) | 实时项目进度、环境事实、决策账本与接手入口 | 生效中 |
 | [`README.md`](./README.md) | 项目架构、移植部署与运行说明 | 生效中 |
+| [`media/`](./media/) | 四足机器人外场跟拍与 2026-12-22 导航平台航点跟踪，含无声 MP4 和 GIF 预览 | 已更新 |
 | [`docs/01_literature_and_engineering_survey.md`](./docs/01_literature_and_engineering_survey.md) | RTK-SLAM 论文、成熟工程框架、数据集与仿真方案调研 | 已完成 |
 | [`docs/02_technical_design.md`](./docs/02_technical_design.md) | Phase 1 详细技术实施方案 v1.1 | 已批准冻结 |
 | [`docs/03_implementation_plan.md`](./docs/03_implementation_plan.md) | Phase 1B–Phase 3 完整分步实施计划 | 已完成 |

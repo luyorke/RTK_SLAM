@@ -2,11 +2,13 @@
 
 在建筑遮挡、树荫和室内外过渡路段，RTK 可能失锁或出现位置突跳。系统以 **FAST-LIO2** 生成连续的激光惯性里程计，通过 **GTSAM** 融合单天线 RTK，在恢复定位时检查观测质量，再更新全局轨迹。
 
-| [四足机器人外场行走 · 19 秒 MP4](https://github.com/luyorke/RTK_SLAM/raw/refs/heads/main/media/field.mp4) | [导航平台航点跟踪 · 16 秒 MP4](https://github.com/luyorke/RTK_SLAM/raw/refs/heads/main/media/navigation.mp4) |
+| [四足机器人外场行走 · 19 秒 MP4](https://github.com/luyorke/RTK_SLAM/raw/refs/heads/main/media/field.mp4) | [导航平台航点跟踪 · 20 秒 MP4](https://github.com/luyorke/RTK_SLAM/raw/refs/heads/main/media/navigation.mp4) |
 | :---: | :---: |
-| [![四足机器人沿园区道路行走](media/field.gif)](https://github.com/luyorke/RTK_SLAM/raw/refs/heads/main/media/field.mp4) | [![导航地图上的机器人位置与航点变化](media/navigation.gif)](https://github.com/luyorke/RTK_SLAM/raw/refs/heads/main/media/navigation.mp4) |
+| [![四足机器人沿园区道路行走](media/field.gif)](https://github.com/luyorke/RTK_SLAM/raw/refs/heads/main/media/field.mp4) | [![12 月 22 日导航录屏，机器人沿虚线依次经过编号航点](media/navigation.gif)](https://github.com/luyorke/RTK_SLAM/raw/refs/heads/main/media/navigation.mp4) |
 
-左图为外场跟拍，右图为导航平台的局部地图。点击动图可查看无声片段，分别为原速和 10 倍速。两段录像独立剪辑，展示平台运行过程。下方误差来自公开数据集，园区横评另用一组实录数据。
+左图是四足机器人在园区道路上的跟拍，点击可看原速视频。右图截自 **2026 年 12 月 22 日** 的导航平台录屏，虚线连接编号航点，箭头显示机器人位置和朝向。右侧 MP4 将 8 分钟的航点跟踪过程以 24 倍速展示，动图为 48 倍速预览。左下角的计时从所选片段起点开始，表示实际经过的时间。
+
+两段录像独立拍摄和剪辑。定位精度由下方公开数据集的控制点评估，园区算法对比另用一组实录数据。
 
 ## 系统与部署
 
