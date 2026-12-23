@@ -7,9 +7,12 @@
 ## 1. 项目概览
 
 - **总目标**：面向四足机器狗真机部署，基于 **WSL2 Ubuntu 22.04 + ROS 2 Humble** 构建并验证一套高精度、高鲁棒的 **LiDAR + IMU + RTK** SLAM 方案，并通过公开数据集在线 ATE 与自录实测轨迹/点云建图横评，确定最适配项目的最终技术基线。
-- **当前阶段**：**Phase 4B — 开源基线横评、点云侧视错层/错位实检与主基线选型（已完成）**。已整合全部 5 套方案（自研改进 RTK-SLAM、FAST-LIO-SAM、MOLA 3.6、GLIM 1.2 CPU、LIO-SAM Mid-360）在公开数据集 `rtk-slam-dataset` 双核心序列与杭州 676 m 实测环路的统一横评，彻底摒弃旧版 45° 斜俯视图与旧报告框架，全面切换至**全景正交侧视图 + 4 m 纯路面侧视显微剖面 + 墙体水平薄片 + 五方案同图真实多径抗干扰对比**，重新撰写交付精简 5 页 Word 选型报告，并清理全部临时重跑目录与中间缓存。
-- **当前状态**：最新优化的 6 页 Word 报告 [`results/RTK_SLAM_开源基线横评与选型汇报.docx`](./results/RTK_SLAM_开源基线横评与选型汇报.docx) 已前置补充「第 2 节 自研改进 RTK-SLAM 算法原理与核心设计」（含原创架构融合原理框图与四大痛点-机理-收益对照表），并通过 Microsoft Word 导出 PDF 逐页核查排版（6 页均衡、零断表、零溢出、零孤行）；工作区与 WSL2 临时缓存均已彻底清理。
-- **最后更新**：2026-12-06
+- **当前阶段**：**Phase 5（D1 与 K2 实机部署 + 四模型交叉审查全部整改落地、重启与实机出流核验完成；待室外开展双天线标定与原生 2D RTK 建图验收）**。
+- **当前状态**：经明确授权已完成 D1 与 K2 实机部署、四模型联合部署审计整改与现网重启复核（零新建容器/镜像、零改同事基线分支、零接管 SDK/零运动）：
+  - **Gitee 双新分支**：`origin/unified-robot-rtk @ d6a35ca`、`origin/unified-platform-rtk @ c65bd93`（同事基线分支 `refactor/unified-robot @ b464f53`、`refactor/unified-platform @ a222bf4` 截至 2026-12-22 零改动）。
+  - **D1 实机（`100.64.0.14`）**：`/home/yqzt/robot-unified/source` 已同步至 `origin/unified-robot-rtk @ d6a35ca`；在既有容器 `robot-unified-d1-current` 内（CPU `4-7`、并发≤4）重新增量编译并原子替换 6 个整改 ARM64 包（全量 35 个 ELF `AArch64`/`ldd -r`/0 脏 RUNPATH、0 残留 staging 路径），更新 `run.sh` 与 `runtime/active-git.json`；重启 `robot-unified.service` 后经官方 `collect_receipts` 审计全部 **15/15 活跃配置回执角色（12/12 活跃节点，含新纳入的 `/unified_entry_d1/input/gnss_ingress`）`VERIFIED`**（0 `MISMATCH`），ARM64 `test_backend_node.py` **7/7 通过**；Mid-360 已恢复 `9.982 Hz` 出流，Domain 225 实时 `FAST-LIO2` `/unified_entry_d1/input/local_odometry`（`9.989 Hz`）与 `registered_cloud`（`9.91 Hz`）均正常稳定输出。
+  - **K2 平台（`100.64.0.2:18189`）**：从 `origin/unified-platform-rtk @ c65bd93` 同步 6 个后端/前端文件与 2 个 RTK 测试文件，`index.html` 升级 `?v=rtk-stages-2`（完整保留同事 12-18 `handoff-20261218b` 与相机模板），清理临时文件 `/tmp/k2_state_check.txt`；重启 `robot-autonomy-unified-18189.service`（`active`）后 HTTPS 与全队 `/api/live/state` 正常，D1 已以新 `boot_id` 在线回传 `rtk_assist` 与 `rtk_slam`（`proto_errs=0`、`faults=0`、`mode=REMOTE`/`STOPPED`），其余 3 台 0-天线狗零泄漏。
+- **最后更新**：2026-12-22
 
 ---
 
@@ -22,7 +25,8 @@
 | **Phase 2** | 开源数据集基线与融合验证 | `原基准保留，审查回归有差项` | `ee43794` 冻结配置离线 `0.2227 m` / `0.1018 m`，全点匹配。Stadtgarten 旧基准 `0.0820 m`，两次审查跑离线均高于该值（[执行记录](./docs/04_critical_audit_and_optimization_roadmap.md)） |
 | **Phase 3** | 四足 Gazebo 仿真与退化工况验证 | `标准工况有实证，新增压力项待解` | 四轮完成 SLAM TF 首趟闭环，终版复跑到 8/9。Go2 回放覆盖至坡口。出口 `1.5 m` 假 Fix 复现误接纳，足式上下坡与全闭环按 D-13 待补（[执行记录](./docs/04_critical_audit_and_optimization_roadmap.md)） |
 | **Phase 4A** | 自录实测验证与工作区收束 | `已完成` | 完成 `run-20261201-110651.tar.zst` 自改方案 vs `RightTr/FAST-LIO-SAM` 对照与详版 Word 报告，工作区收束至真机移植核心集 |
-| **Phase 4B** | 开源基线横评与项目最终选型 | `已完成` | 完成五方案公开集双序列与实测 676 m 环路满程横评，切换正交侧视图与显微切片定量实检错层/错位及真实多径抗干扰，锁定**自研改进 RTK-SLAM**为主基线；重写交付精简 5 页汇报版 Word 报告与指标 JSON，清理全部临时缓存 |
+| **Phase 4B** | 开源基线横评与项目最终选型 | `已完成` | 完成五方案公开集双序列与实测 676 m 环路满程横评，切换正交侧视图与显微切片定量实检错层/错位及真实多径抗干扰，锁定**自研改进 RTK-SLAM**为主基线；重写交付精简汇报版 Word 报告与指标 JSON，同步推送 GitHub (`82313e4`) |
+| **Phase 5** | D1/K2 统一全链路 RTK-SLAM 接通、验证与真机部署 | `D1/K2 部署、四模型审计整改与实机出流核验完成；待室外标定与原生 2D 建图验收` | D1（`d6a35ca`，原容器原子部署，15/15 活跃回执 `VERIFIED` 含 `gnss_ingress`，35 ELF 0 脏 RUNPATH，ARM64 `test_backend_node` 7/7，实机 FAST-LIO2 `9.99 Hz` 出流）与 K2（`c65bd93`，保留 12-18 热更，D1 实时回传 `rtk_assist`/`rtk_slam` 0 错误）均已上线；待室外开展双天线标定与原生 2D RTK 建图验收 |
 
 ---
 
@@ -61,11 +65,16 @@
 | D-17 | 自录实测包 `run-20261201-110651.tar.zst` 点云视觉对比升级为**全景正交侧视图 + 4 m 纯路面显微侧视切片 + 墙体水平薄片**（前后半程蓝橙双色叠加、零事后 SE(3) 对齐），直观定量检视地面 Z 轴错层与墙体 XY 错位 | 2026-12-06 |
 | D-18 | 最终交付物为**精简工作汇报型 Word 报告（`.docx`）**，聚焦核心指标、直观图表与基线选型结论，避免长篇堆砌；评测完成后清理 WSL2 临时大文件与下载包 | 2026-12-02 |
 | D-19 | 综合公开集在线 ATE（`0.215 / 0.249 m` 唯一单天线双序列 `<0.25 m`）、实测 676 m 环路 3D 一致度（`6.2 cm`，抗多径零拉偏）与纯 CPU 算力（`<0.3 GiB`，`>2×` 实时），**锁定自研改进 RTK-SLAM 为项目主基线**进入真机移植阶段 | 2026-12-03 |
+| D-20 | Phase 5 放弃在旧离线标定地图上继续打补丁，改为用 RTK-SLAM 原生建立新地图；全链路打通建图/重定位/持续定位/导航中的 RTK 作用，覆盖室内外切换与 0/1/2 天线，并在 K2 网页端直观可见 | 2026-12-21 |
+| D-21 | Phase 5 坚持最小侵入原则（凡涉及同事代码/系统其他部分或重启先协商），使用 CodeBuddy（`deepseek-v4.1-flash` + `minimax-m4`）执行多模型子任务分发与交叉审查 | 2026-12-21 |
+| D-22 | Phase 5 实施决策冻结：基于 Gitee 双 worktree（`c5e8963` / `a222bf4`）先本地接通两段式 RTK-SLAM 并保留 `fast_livo2_lio` 回退、暂不推送或改动 D1/K2；0/1/2 天线默认 `heading_calibrated=false`；地理参考严格 Tier-0 写入 `map.json`（仅 2D）；4A 仅在已验证 2D RTK 新图双源失锁时停车并取消当前导航；K2 隔离状态栏展示 WGS84 与全阶段 RTK 状态 | 2026-12-21 |
+| D-23 | Phase 5 Step 2C 全部 10 项决策拍板并落地：共享连续跟踪参数逐字节还原 `c5e8963`（仅留 RTK 种子刷新）；`fast_lio` 保留精简首方包并隔离 `fast_livo2` 构建；D1 双天线默认 `heading_calibrated=false` 待室外标定；`rtk_fix3_node` 启用 `heading_cov_topic=auto`、`STATUS_GBAS_FIX(2)/SBAS_FIX(1)` 与无效高方差帧；保持主机收包时间并全链路透传 `rtk_time_offset_s`；保留 D-22 已拍板的 `agibot_d1_safety` 4A 双源失锁停车门禁，暂不改动解锁逻辑与 `kSuspect`；2D 重投影紧凑 16B 点 25M/40k 上限、45s 导出与高度带重过滤；支持 0 天线 `local_first`、后台恢复 RTK 先验与 K2 折叠 7 位 WGS84；开新分支 `unified-robot-rtk` / `unified-platform-rtk`；清理过时补丁/旧报告并将权威文档统一收敛到 `D:\RTK_SLAM\` | 2026-12-22 |
 
-### 待与用户协商决策
-| 编号 | 待定问题 | 影响范围 |
+### 待决阻塞项
+| 编号 | 事项 | 所需动作 |
 | :--- | :--- | :--- |
-| — | 首款真机型号、可用自录包、LiDAR/IMU/RTK 安装与驱动信息；是否需要双天线定向或高频预测由实际设备和下游接口决定 | Phase 4 |
+| B-01 | Mid-360 雷达间歇性告警观察（已恢复） | 此前 `0x02180003` 异常在后续重启后已恢复，当前 `/d1/sensors/lidar/raw/points`（`9.982 Hz`）与 `/unified_entry_d1/input/local_odometry`（`10.01 Hz`）均正常出流；室外验收时如再现需排查供电/线束 |
+| B-02 | S-RTK FIX3 室外差分固定解（已恢复，单天线就绪） | 室外已进入 `receiver_fix_type=5`（22 星、`status=2`、`σ_E=2.1 cm / σ_N=2.3 cm`、`rtk_accuracy_m=0.022 m`）；双天线 `heading_valid` 仍为 `false`（`heading_accuracy_deg=87.85°`），继续保持**单天线 RTK 模式**开展原生 2D 建图验收 |
 
 ---
 
@@ -97,34 +106,35 @@
 
 ## 6. 下一步行动
 
-**当前阶段已完成（2026-12-06）**：Phase 4B 开源基线横评、五方案正交侧视点云错层/错位实检与全新重写 5 页 Word 选型报告已交付，所有 WSL2 临时重跑目录与中间缓存均已清理。后续可直接按报告表 4 落地（优先调宽 `fix_sigma_z_min` 压紧局部路面至 ~2 cm、固化真机外参 YAML 与实机录包联调），或按需处理下方 Phase 2/3 遗留项。
+**当前执行焦点（Phase 5 — D1 单天线 RTK 已进固定解 `2.2 cm` 且全链路核验就绪，准备在 K2 开展原生 2D RTK 建图验收，2026-12-22）**：
+1. 在 K2 页面发起原生 **2D 建图**（单天线模式直线行进 ≥ 3 m 自动完成 4-DoF ENU 航向锚定，可覆盖室外→室内→室外切换并形成闭环），验收封包生成 `[RTK 基准图]` 标识与 `map.json` 地理参考持久化。
+2. 在新建原生 2D RTK 地图上验收：RTK 局部先验重定位、持续定位与室内外切换退化兜底、自主导航执行，以及 K2 网页端折叠 RTK 全阶段状态栏实时可见性。
+3. 室外验收通过后，视需要评估从 `unified-robot-rtk` / `unified-platform-rtk` 打包发布测试版 Release 或与同事对接基线合并策略。
 
+---
 
-优先隔离 Stadtgarten 的 2 cm 离线回退，在同一路前端输入下对照回环候选和图更新。重捕获实验复用 `configs/sim_degrader_recapture.yaml`，以真 Fix 恢复时延和全局 RMSE 判断改动。四轮西北角转向有两次实跑及短程控制诊断，可据此复验闭环重复性。记录位于 `data/validation_audit/`。
+### 历史阶段留档说明（Phase 2–4 参考）
 
-按 D-13 收口后，若后续重启足式全闭环验证，先用现有 8° 场景验收 Go2 上下坡，再从原起点录制四区全程并复算。原步态、抬脚高度、机身俯仰和延长支撑时长四组短跑均停在坡口附近，诊断归档在 `data/champ_go2/ramp_diagnostics/`。公开复验的 manifest 与轨迹在 `data/validation_final/`。
-
-### 真机录制检查表（Phase 4 暂缓）
-
-Phase 4 从首款真机的离线回放开始。取得实际安装参数和驱动话题后，参考冻结配置的键结构编写单机 YAML，实机配置使用对应雷达的逐点时间和去畸变设置。
-
-1. **必备录制话题（ROS 2 `ros2 bag record`）**：
-   - 3D LiDAR 点云（`sensor_msgs/msg/PointCloud2`，≥ 10 Hz，保留点内时间字段 `time` / `offset_time` / `timestamp`）；
-   - IMU（`sensor_msgs/msg/Imu`，100–200 Hz，用静止段核验加速度单位是 `g` 还是 `m/s²`）；
-   - RTK（`sensor_msgs/msg/NavSatFix`，1–10 Hz，保存接收机原始解状态或厂商诊断话题，核验 `status.status` 映射、协方差类型与 ENU 方差）。
-   - 同时保存 `/tf_static`，如机器人自带里程计则记录其话题和 TF 发布关系。使用 `ros2 bag info <bag>` 核对存储格式、话题类型、消息数与时长。
-2. **外参实测与时间同步检查**：
-   - 精确测量 `T_base_imu`、`T_imu_lidar`、`lever_arm_imu`（`imu_link -> RTK 天线相位中心` 精确至 1 cm）与 `T_imu_eval_base`；
-   - 确认雷达/IMU/GNSS 统一对时（PTP/PPS/NTP），如存在固定时延填写 `extrinsics.time_offset_gnss`；
-   - 真机起步静止 `2–3 s` 完成重力对齐初始化，随后在开阔天空低速直行 `≥ 3–5 m` 完成 4-DoF 全球自动初始化。
-3. **首包回放验收**：核对 RTK 决策与 bag 消息守恒、初始化和恢复时间、`odom -> base_link` 连续性及 TF 单父节点；记录运行负载。若需要声明全局绝对误差，录制路线时提供独立测量的控制点或参考轨迹。
-4. **可选增强项（按需与用户协商开启）**：
-   - 若真机运控/规划需要 `100–200 Hz` `odom -> base_link`，再启用 IMU 前向预测发布；
-   - 若真机配备双天线定向 RTK 且驱动输出航向角话题，可在 `rtk_slam_backend` 挂载单自由度航向因子实现静止冷启动。
+- **Phase 4B 选型收口**：已完成全部 5 套开源基线对比与 6 页汇报 Word，工作区已推至 `origin/main`（`82313e4`）。
+- **真机外设与录包检查要点**：D1 实机开发依托 `E:\Downloads\robot-autonomy-refactor-unified-robot` 统一代码仓与 D1 `/home/yqzt/robot-unified/runtime`；遵循其 `AGENTS.md`（不按机型分叉、隔离限核编译、ABI 校验、原子替换、未经授权不重启/不接管 SDK/不运动）。
 
 ---
 
 ## 7. 变更日志
+
+- **2026-12-22 (28)**：完成四模型并行部署交叉审查（Codex #2、A1、A3、CodeBuddy `deepseek-v4.1-flash`）并全量落地已实锤缺陷整改与现网重验——（1）**机器人端（`origin/unified-robot-rtk @ d6a35ca`）**：为 `fast_lio` 增加 `input.max_pending_lidar_scans`（默认 2）与 IMU 队列上限 2000 防断流积压并修复 `time_sync_en` 单位 bug；为 `rtk_slam_backend` / `map_workflow_ros` 接通 `gnss_fix/heading_reliability` QoS 并在 `ERROR` 瞬时态保留同会话采集上下文支持 `finish` 重试；为 `localization_node` 修复 2D 采集启动 TF 竞态、跨图切换重置 `rtk_lever_arm_ok_` 并支持无图/建图期间被动跟踪实时经纬度与航向供 K2 显示；为 `online_mapper` 2D 重投影补齐批优化 `final_pose` 回写 `frozen_pose_`；在 `agibot_robot_bringup` 接通 `lio_voxel_size_m -> filter_size_map`、补齐 `/unified_entry_d1/input/gnss_ingress` 配置回执审计、清理 gateway/task_runtime 冗余参数，并在 `build_container_image.sh` / `Dockerfile.runtime` 补齐 `rtk_slam` 构建选项。在 D1 原容器 CPU `4–7` 重编 6 个受影响 ARM64 包、以 `-DCMAKE_SKIP_BUILD_RPATH=TRUE` 彻底清零 35 个 ELF 脏 RUNPATH 与全部 staging 文本路径、补全 `run.sh` 与精确重写 `runtime/active-git.json`（含 `verified_utc` 与 13 包 939 文件校验和）；重启 `robot-unified.service` 后 **15/15 活跃回执角色（含 `gnss_ingress`）`VERIFIED`**（0 `MISMATCH`），ARM64 `test_backend_node.py` **7/7 通过**，Mid-360 恢复 `9.982 Hz` 且实时 `FAST-LIO2` `local_odometry`（`9.989 Hz`）/`registered_cloud`（`9.91 Hz`）稳定出流；（2）**K2 平台端（`origin/unified-platform-rtk @ c65bd93`）**：修复查看已保存 3D 图或页面刷新后 3D 采集中 `#rtk-status` 误显示、修正 `rtkStatus()` `unconfigured` 优先序与 `waiting_fix`/重连窗口告警色调、对齐 `hasRtkReference()` 完整字段校验、移除死状态 `'STARTING'` 并升 `?v=rtk-stages-2`（保留同事 12-18 热更）、删除残留 `/tmp/k2_state_check.txt` 并同步测试文件；重启 `robot-autonomy-unified-18189.service` 后 D1 新 `boot_id` 在线回传正常、0 错误、3 台 0-天线狗零泄漏；（3）澄清 D-23 关于 `agibot_d1_safety` 4A 门禁的文字表述。
+
+- **2026-12-22 (27)**：经负责人明确授权，完成 D1（`100.64.0.14`）与 K2（`100.64.0.2:18189`）实机部署、服务重启与端到端运行态核验——（1）**D1**：在既有容器 `robot-unified-d1-current` 内（零新建容器/镜像）将 `/home/yqzt/robot-unified/source` Git 同步至 `origin/unified-robot-rtk @ 4e7a64f`，在 CPU `4-7` 限核（并发≤4）增量编译 9 个受影响 ARM64 包，全量 `readelf -h`（AArch64）/`ldd -r`/Python 导入核验通过后原子替换 `/runtime/packages/*`；更新 `run.sh`、`local-estimator.yaml`（`backend: rtk_slam`，保留 `fast_livo2_lio` 回退）与 `device.json`（修正 `gnss` 为 `NavSatFix`、补齐 `gnss_heading` 且默认 `heading_calibrated=false`）；重启 `robot-unified.service` 后经官方 `collect_receipts` 审计全部 14 个活跃组件回执 `VERIFIED`（0 `MISMATCH`，含 `local_estimator`、`rtk_slam_backend`、`online_occupancy_mapper`、`localization`、`platform_gateway`、`source_ingress`），`rtk_fix3_node` → `gnss_ingress` 实时桥接 Domain 226→225，`/unified_entry_d1/estimation/rtk_slam/status` 1 Hz 正常，全程零 SDK 接管/零运动（`mode=REMOTE`, `safety_mode=STOPPED`）；（2）**K2**：由 `origin/unified-platform-rtk @ 4df6a87` 同步 6 个文件并增量合入 `index.html`（完整保留同事 12-18 `handoff-20261218b`），模板校验通过后重启 `robot-autonomy-unified-18189.service`，HTTPS 静态资源与 `/api/live/state` 全通过——D1 在线回传 `rtk_assist`（`antennas=2`）与 `rtk_slam`（8 键），`proto_errs=0`、`faults=0`，M20Pro/Go2/虚拟狗 0-天线零字段泄漏；（3）**硬件取证**：现场 Mid-360（`192.168.168.104`）处于 `cur_work_state=0x04 (ERROR)`、HMS `0x02180003`，未发点云/IMU UDP 包，已列为 B-01 待现场重启/检修雷达。
+
+- **2026-12-22 (26)**：完成 Phase 5 Step 2C 全量修复、精简、WSL2 集成验证、四模型独立交叉审查（Codex #1、Codex #2、DeepSeek、Antigravity；0 P0，7 项 P1 全修并补齐回归测试）与双新分支本地提交——（1）还原共享连续跟踪参数至 `c5e8963` 并删 `tracking_recovery_policy.hpp`，修通 `localization_node` 跨地图切换锚点保留与 `fastlio_map_matcher_node` ACK 超时后 RTK 种子刷新；（2）升级 `rtk_fix3_node` 双天线 `PoseWithCovarianceStamped` 输出与 `Fix/Float` 映射，全链路透传 `rtk_time_offset_s`，精简 `fast_lio` 与 `SLAM_BACKEND` 构建脚本，保留 3D `spatial_loop_closure`；（3）补齐 `rtk_slam_backend` 0 天线 `local_first`、静态 KF0 点云回退、3D 采集后无托管恢复重置与双天线 8° 旋转补偿（7/7 节点测试 + 24/24 GTest 全通过）；（4）修复 `online_mapper` 2D 重投影 16B 紧凑存储、25M/40k 上限、45s 导出与地图高度带重过滤（3/3 GTest 全通过）；（5）修复 K2 平台 `age_s` 兼容、3D 采集隐藏、`mapping.js`/`editor.js` 无障碍与折叠状态保持（99+6 单测与页面模板校验全通过）；（6）清理全部确认废弃文件与临时目录，创建并推送独立新分支 `origin/unified-robot-rtk @ 4e7a64f`、`origin/unified-platform-rtk @ 4df6a87`（同事基线分支零改动）。
+
+- **2026-12-21 (25)**：完成本地双 Gitee worktree（`E:\Downloads\unified-robot-rtk @ c5e8963`、`E:\Downloads\unified-platform-rtk @ a222bf4`）完整两段式 RTK-SLAM + K2 全链路接通与离线/活体闭环验证（未推送、未触碰 D1/K2）——移植 `fast_lio`（14/14 GTest）并打通 `estimation.py` / `gateway.py` / `robot.launch.py` 两段式装配及 `fast_livo2_lio` 完整回退；补齐 `rtk_slam_backend` 1 Hz 8 键 `publish.status_topic`（23/23 GTest + 4/4 节点测试）与 `rtk_fix3_node` Float 映射；完成 `localization_node` / `rtk_fallback_tracker` / `safety_node` / `navigation_inputs_ros` 4A 双源失锁安全门禁（12/12 GTest + 活体测试）；完成 `gateway` 与 K2 平台 `platform_protocol.py` 1:1 协议校验（99+4+3 用例全通过）及两段式实时 ROS 2 联调（33 帧 LIO + 17/18 RTK 锚定 `fit_rmse_m=0.00042 m`）；经 CodeBuddy `deepseek-v4.1-flash` 全量交叉审查（0 P0），修复全部 5 项 P1 与 9 项 P2/Nit 并全量复测通过，清理 `/tmp/unified-rtk-1221` 与全部缓存。
+
+- **2026-12-21 (24)**：完成 CodeBuddy 双模型（`deepseek-v4.1-flash` 与 `minimax-m4`）四任务闭环审计与双向交叉审查，并核验 K2 `capture_archive.py` / `map_keepout.py` 确认 `map.json` 扩展字段随正式入库与地图编辑自动保留。交叉审查收敛出核心实锤项并成功拦截误改：（1）**建图新图地理参考**：确认 Tier 0 写入 `map.json`（不改 4 文件 zip，跨机/编辑持久化）为最优解；（2）**双天线与驱动**：实锤 `heading_calibrated=false` 仍误融合航向因子、倒车 ≥2.5 m 永久锁死航向、`urdf_yaw` 四处不一致、`rtk_fix3_node` 压掉 Float 且对 `NaN` 航向精度 fail-open、三处硬编码 `0.00122` 方差；（3）**重定位**：实锤单帧 Fix 无稳定性门控（改用 N 帧静止离散度+协方差环形缓冲，否决 LIO 位移门控与种子静默回退 RTK，否决 L1 ±π 误报）；（4）**持续定位与室内外切换**：否决静压 `0.75 m` 与 `status=="ok"` 门控，改用**脱离 LiDAR 锚点距离自适应 LIO 漂移预算 + 累计修正限幅**，否决 `now()` TF 时间戳（改由下一拍 `odom_callback` 统一单调发布），确认无需改 Nav2/Safety；（5）**建图与网页可视化**：确认需在 `rtk_slam_backend_node` 增加 1 Hz 实时状态发布并经 `platform_gateway_node` 透传至 K2。已向用户提交 4 项核心决策等待确认。
+
+- **2026-12-21 (23)**：完成 D1（`100.64.0.14`）与 K2（`100.64.0.2:18189`）严格只读现网取证——实锤发现：（1）同事已于 12-18~12-21 引入 Git 同步约束（`9bd7413` 禁止 `scp` 覆盖）并于今日 16:00~19:16 基于 `origin/refactor/unified-robot @ ed06bde` 完成整栈重建与单容器整合（`container-consolidation-20261221`，释放磁盘至 45 GB 可用），同时将 `local-estimator.yaml` 切回 `fast_livo2_lio`，导致 12-15~17 全部 RTK-SLAM 二进制/Python 增量均被覆盖（仅未运行的旧 `fastlio_mapping`/`rtk_slam_backend_node` 残留在 `/runtime/packages/`）；（2）`rtk_fix3_node` 已整合进主容器（Domain 226，`/dev/rtk` 10 Hz，输出 fix/status/heading），URDF 仍含 `gnss_link`（`-0.270, 0.080, 0.057`），但 `device.json` 目前将 `gnss` 配为 `drdds/msg/NavSat`（且有同事正在 `vim device.json`），导致 Domain 225 无 `gnss_fix`；（3）同事 `ed06bde` 已自行恢复 `robot_task_runtime_node` 中的 `tracking_cloud_file`；（4）K2 现网（PID 3713081）仍保留 12-15 上线的 `rtk_assist`/`rtk_prior` 协议与 `editor.js` 显示逻辑，且验证 `map_archive.py` 强制 4 文件 zip 但 `saved-map.v2` `map.json` 支持扩展元数据字段。同步已收回 CodeBuddy `minimax-m4` 审计报告，等待 `deepseek-v4.1-flash` 完成后启动双模型交叉审查。
+
+- **2026-12-21 (22)**：正式进入 **Phase 5（D1 实机全链路 RTK 审查、新图重建与 K2 网页可视化落地）**——更新 [`PROJECT_RULES.md`](./PROJECT_RULES.md)（写入第 5 节：全链路 RTK 生效、0/1/2 天线与室内外切换、新图原生建图不再修补旧图、K2 网页直观可视化、最小侵入与协商红线、CodeBuddy 双模型分工交叉审查规则）与本进度文档；完成前序 D1/K2 线程上下文梳理与 K2 线上 `editor.js?v=rtk-assist-1` 只读探查；发起 D1/K2 访问凭据请求并同步派发 CodeBuddy（`deepseek-v4.1-flash` + `minimax-m4`）本地统一仓全链路只读审计。
 
 - **2026-12-06 (21)**：按用户要求在前置章节补充自研算法原理并优化全篇叙事——在 `results/RTK_SLAM_开源基线横评与选型汇报.docx` 中新增第 2 节「自研改进 RTK-SLAM 算法原理与核心设计」（独立占第 2 页），绘制高分辨率双坐标系紧耦合架构与四层抗多径融合原理框图（图 1），配套精炼的「四大工程痛点 → 开源短板 → 自研核心机理 → 实测收益」对照表（表 2），同步顺延更新全篇图表与章节编号；经 Microsoft Word 导出 PDF 逐页视觉审查确认 6 页均衡、零断表零孤行，并彻底清理临时生成缓存。
 
