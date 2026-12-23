@@ -6,13 +6,15 @@
 
 ## 1. 项目概览
 
+- **2026-12-23 文档复核**。公开仓库为单天线定位与建图基线，机载集成和平台回传另行维护。两段演示分别展示外场行走与平台航点跟踪。公开序列以 `ee43794` 的冻结复跑为准，旧报告保留历史数值。复跑 21 项 C++ 测试与 1 项 ROS 2 节点集成测试均通过。未重新进行实机验收。下述部署版本为当时的核验记录。
+
 - **总目标**：面向四足机器狗真机部署，基于 **WSL2 Ubuntu 22.04 + ROS 2 Humble** 构建并验证一套高精度、高鲁棒的 **LiDAR + IMU + RTK** SLAM 方案，并通过公开数据集在线 ATE 与自录实测轨迹/点云建图横评，确定最适配项目的最终技术基线。
 - **当前阶段**：**Phase 5（D1 与 K2 实机部署 + 四模型交叉审查全部整改落地、重启与实机出流核验完成；待室外开展双天线标定与原生 2D RTK 建图验收）**。
 - **当前状态**：经明确授权已完成 D1 与 K2 实机部署、四模型联合部署审计整改与现网重启复核（零新建容器/镜像、零改同事基线分支、零接管 SDK/零运动）：
   - **Gitee 双新分支**：`origin/unified-robot-rtk @ d6a35ca`、`origin/unified-platform-rtk @ c65bd93`（同事基线分支 `refactor/unified-robot @ b464f53`、`refactor/unified-platform @ a222bf4` 截至 2026-12-22 零改动）。
   - **D1 实机（`100.64.0.14`）**：`/home/yqzt/robot-unified/source` 已同步至 `origin/unified-robot-rtk @ d6a35ca`；在既有容器 `robot-unified-d1-current` 内（CPU `4-7`、并发≤4）重新增量编译并原子替换 6 个整改 ARM64 包（全量 35 个 ELF `AArch64`/`ldd -r`/0 脏 RUNPATH、0 残留 staging 路径），更新 `run.sh` 与 `runtime/active-git.json`；重启 `robot-unified.service` 后经官方 `collect_receipts` 审计全部 **15/15 活跃配置回执角色（12/12 活跃节点，含新纳入的 `/unified_entry_d1/input/gnss_ingress`）`VERIFIED`**（0 `MISMATCH`），ARM64 `test_backend_node.py` **7/7 通过**；Mid-360 已恢复 `9.982 Hz` 出流，Domain 225 实时 `FAST-LIO2` `/unified_entry_d1/input/local_odometry`（`9.989 Hz`）与 `registered_cloud`（`9.91 Hz`）均正常稳定输出。
   - **K2 平台（`100.64.0.2:18189`）**：从 `origin/unified-platform-rtk @ c65bd93` 同步 6 个后端/前端文件与 2 个 RTK 测试文件，`index.html` 升级 `?v=rtk-stages-2`（完整保留同事 12-18 `handoff-20261218b` 与相机模板），清理临时文件 `/tmp/k2_state_check.txt`；重启 `robot-autonomy-unified-18189.service`（`active`）后 HTTPS 与全队 `/api/live/state` 正常，D1 已以新 `boot_id` 在线回传 `rtk_assist` 与 `rtk_slam`（`proto_errs=0`、`faults=0`、`mode=REMOTE`/`STOPPED`），其余 3 台 0-天线狗零泄漏。
-- **最后更新**：2026-12-22
+- **最后更新**　2026-12-23（文档复核，部署记录截至 12 月 22 日）
 
 ---
 
@@ -97,11 +99,11 @@
 | [`ros2_ws/src/rtk_slam_backend/`](./ros2_ws/src/rtk_slam_backend/) | 自研 GTSAM 状态感知鲁棒 RTK 后端 | 真机移植核心 |
 | [`configs/rtk_slam_dataset.yaml`](./configs/rtk_slam_dataset.yaml) | `rtk-slam-dataset` 冻结配置文件 | 已冻结验证 |
 | [`configs/sim_quadruped.yaml`](./configs/sim_quadruped.yaml) | 四足通用仿真/算法栈配置模板 | 已验证 |
-| [`results/phase2_dataset_benchmark.md`](./results/phase2_dataset_benchmark.md) / [`phase2_dataset_metrics.json`](./results/phase2_dataset_metrics.json) | Phase 2 双公开序列可复现评测报告与 SHA-256 溯源指标 | 已归档 |
+| [`results/phase2_dataset_benchmark.md`](./results/phase2_dataset_benchmark.md) / [`phase2_dataset_metrics.json`](./results/phase2_dataset_metrics.json) | Phase 2 早期双序列评测报告与 SHA-256 溯源指标 | 已归档 |
 | [`results/RTK_SLAM_算法架构与实测建图汇报报告.docx`](./results/RTK_SLAM_算法架构与实测建图汇报报告.docx) | 前序自改方案 vs `FAST-LIO-SAM` 详版汇报报告 | 已归档 |
 | [`results/RTK_SLAM_开源基线横评与选型汇报.docx`](./results/RTK_SLAM_开源基线横评与选型汇报.docx) | Phase 4B 终版 6 页 Word 选型报告（前置自研算法原理框图 + 正交侧视错层/错位显微实检 + 五方案同图多径对比） | 最新交付 |
 | [`results/baseline_comparison_metrics.json`](./results/baseline_comparison_metrics.json) | Phase 4B 全部公开集与实测集开源基线横评原始指标汇总 JSON | 最新归档 |
-| [`run-20261201-110651.tar.zst`](./run-20261201-110651.tar.zst) | 实录杭州环线数据（Mid-360 + 200 Hz IMU + 10 Hz 单天线 S-RTK） | 实测对比输入 |
+| `run-20261201-110651.tar.zst`（原始数据未入库） | 实录杭州环线数据（Mid-360 + 200 Hz IMU + 10 Hz 单天线 S-RTK） | 实测对比输入 |
 
 ---
 
@@ -152,7 +154,7 @@
 - **2026-12-01 (15)**：以终审修复后的同一后端重放两条公开序列，保持配置与输入 SHA-256 一致，归档了 `0.225 m` 和 `0.082 m` 的离线控制点 RMSE。复算两组 Phase 3 JSON 并核对所有消融的 RTK 时间戳。复现 Go2 坡口停滞，按 D-13 将足式上下坡及全闭环列为待补。瘦身包在 WSL2 Windows 挂载盘以 Windows 目录移动接口防并发覆盖，含回归共 30 个独立测试通过。
 
 - **2026-12-01 (14)**：完成独立全分支审查的 1 项 Critical + 4 项 Important 修复与回归重验——（1）为 `GlobalInitializer` 增加 `min_sample_spacing_m = 0.10 m` 空间抽稀及 TDD 回归 `SlowWalkTenHzNoLivelock`，彻底消除慢速四足/高频 RTK 初始化活锁；（2）将 `/rtk_slam/map_cloud` 地图拼接移至独立 `MutuallyExclusive` 回调组 + 2 线程 `MultiThreadedExecutor`，仅在版本号或订阅数变更时于锁外变换并体素降采样发布，同时清理超过 50 个关键帧的陈旧 `waiting_kf_clouds_`；（3）统一 `publishGlobalOutputsLocked()` 以 `smoothed_T_map_odom_` 发布 TF、`/rtk_slam/odom_global` 与 `traj_online.txt`；（4）在 `eval_sim_benchmark.py` 新增真实真值相对跳变 `max_gt_rel_jump_m` 与 `closing(sqlite3.connect(...))`；（5）修复 `slim_and_inspect_bag.py` 在 WSL2 9p 下 `renameat2(RENAME_NOREPLACE)` 返回 `EINVAL` 的回退路径及零消息声明话题校验（新增单测验证）；（6）统一文档中精确唯一测试计数（**29/29 PASS**）与 `~/rtk_champ_ws` 固定上游 commit 溯源，并全量重跑 Phase 3 双载体验证（`wheeled_proxy` 离线 `0.0189 m` / 在线 `0.0684 m`、`champ_go2` 3.05 m 起步初始化后离线 `0.0159 m` / 在线 `0.1353 m` 且首次在线实测 `approach_float` 14 帧一致接入 / 77 帧噪声拦截对比 `fix_only`）。
-- **2026-12-01 (13)**：完成 Codex 深度审查后的全量 P0/P1 修复与双阶段复核——修复 `PoseGraphManager::addKeyframe()` 扩容悬空引用（`MALLOC_PERTURB_=181` 回归锁定）、静止重复 Fix 先验移除条件（`rtk_span_m >= 0.5`）、`FAST_LIO_ROS2` 协方差轴映射、`RtkQualityGate` `covariance_type` 校验、纳秒级点云-里程计精确配对、`/rtk_slam/map_cloud` 定时发布、`rtk_decisions.csv` 逐条审计、非破坏性快照导出、多 `.db3` 瘦身与 SHA-256 下载校验，以及 12-DOF 足式 `champ_go2` + `quality_transitions` 集成；完成 Phase 2 双公开序列共享单前端复测（`construction_seq1` 离线 `0.249 m`、`stadtgarten_seq1` 官方 SHA-256 校验后冻结配置独立验证离线 `0.106 m` vs `naive_rtk` `2.747 m` / `lio` `1.267 m` / `RTK` `13.975 m`，36/36 全点覆盖）与 Phase 3 修复后双载体复评，归档 [phase2_dataset_benchmark.md](./results/phase2_dataset_benchmark.md) 与 [phase3_sim_benchmark.md](./results/phase3_sim_benchmark.md)。
+- **2026-12-01 (13)**：完成 Codex 深度审查后的全量 P0/P1 修复与双阶段复核——修复 `PoseGraphManager::addKeyframe()` 扩容悬空引用（`MALLOC_PERTURB_=181` 回归锁定）、静止重复 Fix 先验移除条件（`rtk_span_m >= 0.5`）、`FAST_LIO_ROS2` 协方差轴映射、`RtkQualityGate` `covariance_type` 校验、纳秒级点云-里程计精确配对、`/rtk_slam/map_cloud` 定时发布、`rtk_decisions.csv` 逐条审计、非破坏性快照导出、多 `.db3` 瘦身与 SHA-256 下载校验，以及 12-DOF 足式 `champ_go2` + `quality_transitions` 集成；完成 Phase 2 双公开序列共享单前端复测（`construction_seq1` 离线 `0.249 m`、`stadtgarten_seq1` 官方 SHA-256 校验后冻结配置独立验证离线 `0.106 m` vs `naive_rtk` `2.747 m` / `lio` `1.267 m` / `RTK` `13.975 m`，36/36 全点覆盖）与 Phase 3 修复后双载体复评，归档 [phase2_dataset_benchmark.md](./results/phase2_dataset_benchmark.md) 与 [phase3_sim_benchmark.md](https://github.com/luyorke/RTK_SLAM/blob/3a962ea0e6cc2504945db900694e77c916c2858a/results/phase3_sim_benchmark.md)。
 - **2026-11-30 (12)**：Task 9（Phase 3）初版验收完成——构建 `quadruped_sim_bringup` 4 区仿真环境并完成 9 路点闭环确定性 4 组消融评测，归档 `results/phase3_sim_benchmark.md`。
 - **2026-11-30 (11)**：Task 8 完成——实现可控 4 区 RTK 退化仿真节点 `rtk_sim_degrader` 与 `configs/sim_degrader_4zone.yaml`，TDD RED(0/3) → GREEN(3/3) 全部通过；同时对齐 `rtk-slam-eval` 的 `[lat,lon,alt]` `enu_origin.json` 格式并通过全部 11/11 后端 GTest。
 - **2026-11-30 (10)**：Task 6 完成——实现 `PoseGraphManager`（iSAM2 + `Pose3AttitudeFactor` + `Huber(2.8)` 强制重线性化重捕获 + `PriorFactor` 索引移除 + GICP `Cauchy(2.8)` 回环 + 停机全量 LM 批精化）、`TrajectoryExporter`、`rtk_slam_backend_node` 与统一 `rtk_slam.launch.py`，全部 11/11 GTest 零警告通过。

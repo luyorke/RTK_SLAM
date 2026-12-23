@@ -1,5 +1,7 @@
 # RTK-SLAM 项目深度批判性审查与优化演进路线图
 
+> 本页记录 `ee43794` 的算法复跑和此前的仿真工作。已从主分支移除的仿真代码与配置链接到当时的版本。`data/` 为本地实验目录，未随仓库发布。
+
 ## 本轮执行记录
 
 按项目负责人的要求优先修复实证缺陷和打通仿真。下文保留 `3a962ea` 基线的审查建议。以下记录对应本轮实际实现与证据。
@@ -10,10 +12,10 @@
 | WP-2 | 新增可选 `preprocess.imu_init_static_duration_s`，按 IMU 时间戳及加速度方差、陀螺 RMS 判断静止。四轮闭环实测使用 `1.0 s`。保留其他场景的原启动策略；几何退化及冲击模型待有判别实验再引入。 |
 | WP-3 | 通过相邻优化关键帧融合导出的稠密位姿。启动全样本拟合失败时，尝试两点空间共识，按内点精化并剔除启动离群观测。25% 离群单测通过，ROS 节点首个 Fix 偏置 2 m 的验证共核对 17 条决策，首条记为 `init_outlier`，末点换回地理坐标后与预期一致。现有 LIO 发布的是绝对位姿边缘协方差，构造相邻因子还需要两帧互协方差或独立的相对不确定度估计。 |
 | WP-4 | 用真实 `RecaptureManager` 分别复现了两条边界。40 m 失锁后连续 `1.5 m` 偏置的第五条 Fix 触发接受，随后的 20 条真实 Fix 均拒绝；300 m 失锁叠加 18 m 漂移时 15 条真实 Fix 均拒绝。固定偏置会在差分中消失，局部几何一致只支持轨迹形状，无法单独证明哪一条是全局真值。无额外信息时保留既有绝对门槛，记录残留风险。 |
-| WP-5 | 已增加 [隧道出口剧本](../configs/sim_degrader_recapture.yaml)。用真值与固定随机种子替换四轮归档包副本的 864 条 GNSS 内容，保留原时间戳、点云和 IMU。42 条出口假 Fix 有 36 条接受、6 条跳过。偏置结束后 120 条真 Fix 被粗差门控，重新接受的首条真 Fix 时间戳比末条假 Fix 晚 `24.6 s`。在线与离线全局 RMSE 为 `0.669 m` 和 `0.651 m`，压力用例明确未达标。其他退化模型保留作后续独立实验。 |
+| WP-5 | 已增加 [隧道出口剧本](https://github.com/luyorke/RTK_SLAM/blob/ee43794e96db3f7b74d3f8eeb9beeaacdbe6ba3a/configs/sim_degrader_recapture.yaml)。用真值与固定随机种子替换四轮归档包副本的 864 条 GNSS 内容，保留原时间戳、点云和 IMU。42 条出口假 Fix 有 36 条接受、6 条跳过。偏置结束后 120 条真 Fix 被粗差门控，重新接受的首条真 Fix 时间戳比末条假 Fix 晚 `24.6 s`。在线与离线全局 RMSE 为 `0.669 m` 和 `0.651 m`，压力用例明确未达标。其他退化模型保留作后续独立实验。 |
 | WP-6 | 新增 `pose_source:=slam_tf`，直接使用 REP-105 TF，`odom` 起步至最多 3.5 m 后等待 `map`。首趟 Gazebo 四轮巡航完成 9/9，巡航节点只订阅 `/clock`、`/tf` 和 `/tf_static`。各航点在控制器记录的到达时刻前后 2 s 内进入 `0.60 m` 真值半径，最大最近距离 `0.413 m`，切换时最大距离 `0.716 m`。在线与离线全局 RMSE 为 `0.0545 m` 和 `0.0124 m`。终版复跑到 8/9，在西北角长时间转向未切入最后一段，随后转入人工诊断。两次实跑支持 SLAM 驱动可行性，完整巡航的重复性仍待验证。 |
 
-四轮实跑的 `config.yaml`、真值、轨迹及节点接口记录保留在 `data/validation_audit/wheeled_proxy_live/` 和 `data/validation_audit/wheeled_proxy_live_final/`。终版转向期间 TF 持续更新，`/cmd_vel` 给出 `0.7 rad/s`，车体在一段时间内几乎不转。停巡航后同一底盘以该角速度单独指令在 3 s 内转了 `0.445 rad`，叠加 `0.15 m/s` 时转了 `0.570 rad`。两次短测的起始位姿不同，数据用于定位现象。复现时按 [Phase 3 启动命令](../results/phase3_sim_benchmark.md) 启动两个 ROS 2 launch，给 Gazebo 命令加入 `pose_source:=slam_tf`，仿真配置加入 `preprocess.imu_init_static_duration_s: 1.0`。专项剧本用 `degrader_config:=` 指定。真机、先验地图定位和足式坡控仍按已确认范围暂缓。
+四轮实跑的 `config.yaml`、真值、轨迹及节点接口记录保留在 `data/validation_audit/wheeled_proxy_live/` 和 `data/validation_audit/wheeled_proxy_live_final/`。终版转向期间 TF 持续更新，`/cmd_vel` 给出 `0.7 rad/s`，车体在一段时间内几乎不转。停巡航后同一底盘以该角速度单独指令在 3 s 内转了 `0.445 rad`，叠加 `0.15 m/s` 时转了 `0.570 rad`。两次短测的起始位姿不同，数据用于定位现象。复现时按 [Phase 3 启动命令](https://github.com/luyorke/RTK_SLAM/blob/ee43794e96db3f7b74d3f8eeb9beeaacdbe6ba3a/results/phase3_sim_benchmark.md) 启动两个 ROS 2 launch，给 Gazebo 命令加入 `pose_source:=slam_tf`，仿真配置加入 `preprocess.imu_init_static_duration_s: 1.0`。专项剧本用 `degrader_config:=` 指定。真机、先验地图定位和足式坡控仍按已确认范围暂缓。
 
 Go2 旧包以 2.0× 复跑，回环数从 28 降至 0，两次均匹配 6,081/6,081 条 RTK 时间戳且离线点云覆盖 12,155/12,159。阶段跑在线 RMSE `0.1352 m`、离线 `0.0168 m`，终版在 `data/validation_audit/champ_go2_final/` 分别为 `0.1380 m`、`0.0173 m`。旧基线分别为 `0.1353 m`、`0.0159 m`。这是同一路线的回放对照，范围止于坡口。终版数值未达到原文零回退条件。
 
@@ -46,9 +48,9 @@ Go2 旧包以 2.0× 复跑，回环数从 28 降至 0，两次均匹配 6,081/6,
 
 | 现象 / 隐患 | 在平地实测中的直接证据 | 为什么之前“没看出来” |
 | :--- | :--- | :--- |
-| **1. 无环开路疯狂触发 28 次“伪回环”，同步 GICP 锁死回调** | [`data/champ_go2/fixed_runs/full_rtk_slam/backend.log`](../data/champ_go2/fixed_runs/full_rtk_slam/backend.log) 在一条从未闭合的平地路径上添加了 **28 条伪回环**（`kf 6 <-> kf 13`、…、`kf 288 <-> kf 290`，相距仅 2 个关键帧 / 1 m），且每次都在持有 `mtx_` 的 `odomCallback` 中同步跑 30 次 GICP。 | `tryDetectLoopClosureLocked`（[`rtk_slam_backend_node.cpp:627-646`](../ros2_ws/src/rtk_slam_backend/src/rtk_slam_backend_node.cpp)）**只卡时间差（30 s），不卡路径里程差或拓扑索引差**。慢速行走或平地停车 30 s 必触发；只是因为平地静态盒子环境 GICP 恰好没配歪，才掩盖了协方差过度坍缩与实时卡顿。 |
+| **1. 无环开路疯狂触发 28 次“伪回环”，同步 GICP 锁死回调** | `data/champ_go2/fixed_runs/full_rtk_slam/backend.log`（本地实验日志，未入库） 在一条从未闭合的平地路径上添加了 **28 条伪回环**（`kf 6 <-> kf 13`、…、`kf 288 <-> kf 290`，相距仅 2 个关键帧 / 1 m），且每次都在持有 `mtx_` 的 `odomCallback` 中同步跑 30 次 GICP。 | `tryDetectLoopClosureLocked`（[`rtk_slam_backend_node.cpp:627-646`](../ros2_ws/src/rtk_slam_backend/src/rtk_slam_backend_node.cpp)）**只卡时间差（30 s），不卡路径里程差或拓扑索引差**。慢速行走或平地停车 30 s 必触发；只是因为平地静态盒子环境 GICP 恰好没配歪，才掩盖了协方差过度坍缩与实时卡顿。 |
 | **2. GTSAM 奇异异常直接 `SIGABRT` 杀进程，无任何容错恢复** | 4.0× 负载下已实锤触发 `gtsam::IndeterminantLinearSystemException (Symbol x1017)`，节点以 `-6` 直接崩死，TF 断流且离线轨迹丢失。 | [`pose_graph_manager.cpp:110,140,183,227,263`](../ros2_ws/src/rtk_slam_backend/src/pose_graph_manager.cpp) 对 `isam_->update()` **零 `try/catch`**；2.0× 回放负载宽松时未触发。 |
-| **3. 仿真巡航控制器靠“作弊真值”驱动，从未真正在平地闭环控狗** | [`patrol_waypoints.py:50`](../ros2_ws/src/quadruped_sim_bringup/scripts/patrol_waypoints.py) 直接订阅 `/sim/ground_truth/odom` 计算 `/cmd_vel`，完全没有消费本系统输出的 `/rtk_slam/odom_global` 或 TF `map -> odom -> base_link`。 | 离线指标把开环感知当成了闭环可用；实际上起步前 3 m 无全球位姿、隧道出洞 `0.25–0.43 m` 瞬时阶跃（`max_gt_rel_jump_m`）、`/rtk_slam/odom_global` 全零协方差与全零速度，一旦接进真机 Nav2/巡航控制都会立刻暴露问题。 |
+| **3. 仿真巡航控制器靠“作弊真值”驱动，从未真正在平地闭环控狗** | [`patrol_waypoints.py:50`](https://github.com/luyorke/RTK_SLAM/blob/ee43794e96db3f7b74d3f8eeb9beeaacdbe6ba3a/ros2_ws/src/quadruped_sim_bringup/scripts/patrol_waypoints.py) 直接订阅 `/sim/ground_truth/odom` 计算 `/cmd_vel`，完全没有消费本系统输出的 `/rtk_slam/odom_global` 或 TF `map -> odom -> base_link`。 | 离线指标把开环感知当成了闭环可用；实际上起步前 3 m 无全球位姿、隧道出洞 `0.25–0.43 m` 瞬时阶跃（`max_gt_rel_jump_m`）、`/rtk_slam/odom_global` 全零协方差与全零速度，一旦接进真机 Nav2/巡航控制都会立刻暴露问题。 |
 | **4. `FAST-LIO2` 标称“静置 2–3 s 重力对齐”，实测仅 0.05 s 就草率结束** | [`IMU_Processing.hpp:27,179-195,373-379`](../ros2_ws/src/FAST_LIO_ROS2/src/IMU_Processing.hpp) 中 `MAX_INI_COUNT = 10` 按**单条 IMU 消息**递增，200 Hz 下 **0.05 s（第 1 帧激光）**就结束初始化，且算出来的静止方差 `cov_acc/cov_gyr` 在第 378 行被直接丢弃覆盖，**零静止判据**。 | 仿真里机器人开局强制静止 3–10 s 且 IMU 只有极小理想白噪声；真机开机站立瞬间只要舵机微颤或人在搬动，重力向量与陀螺零偏当场算歪。 |
 | **5. 在线与离线精度存在 3×–8.5× 鸿沟，且离线轨迹关键帧边界呈锯齿跳变** | `stadtgarten_seq1` 在线 `0.249 m` vs 离线 `0.082 m`（**3.0×**）；`champ_go2` 在线 `0.1353 m` vs 离线 `0.0159 m`（**8.5×**）；[`trajectory_exporter.cpp:110-118`](../ros2_ws/src/rtk_slam_backend/src/trajectory_exporter.cpp) 仅将稠密帧刚性挂在单个前序关键帧上，未跨 `[kf_i, kf_{i+1}]` 插值。 | 验收口径主要盯着离线 RMSE；实机运行吃的是**在线因果位姿**，而后端甚至把前端辛苦修好的 6×6 `pose.covariance` 完全扔掉不用，一律写死常数 `odom_sigma`。 |
 | **6. 内存与数组无界增长，长时间平地巡检必然 OOM 或越界** | `isam_`、`full_graph_`、`kf_clouds_`、`dense_history_` 永不边缘化/淘汰；[`laserMapping.cpp:75,314,684`](../ros2_ws/src/FAST_LIO_ROS2/src/laserMapping.cpp) 的 `s_plot11[scan_count]` 无越界检查且无条件写入，`/path` 无限增长。 | 仿真仅跑 3–20 分钟；真机 1–8 小时工业巡检必然撞上内存、iSAM2 耗时与缓冲区溢出墙。 |
@@ -89,7 +91,7 @@ Go2 旧包以 2.0× 复跑，回环数从 28 降至 0，两次均匹配 6,081/6,
 
 **为什么在真实四足上会出大事**：
 1. **仿真世界“作弊”掩盖了 LiDAR 几何退化**：
-   - 翻开 [`worlds/rtk_4zone_campus.world:90`](../ros2_ws/src/quadruped_sim_bringup/worlds/rtk_4zone_campus.world)，白纸黑字写着 `<!-- Interior structural ribs every 6 m to prevent longitudinal LiDAR degeneracy -->`！现实中的地下管廊、长直平滑走廊、跨河大桥、开阔草坪/广场**不会每隔 6 米长出立柱帮 LiDAR 兜底**。
+   - 翻开 [`worlds/rtk_4zone_campus.world:90`](https://github.com/luyorke/RTK_SLAM/blob/ee43794e96db3f7b74d3f8eeb9beeaacdbe6ba3a/ros2_ws/src/quadruped_sim_bringup/worlds/rtk_4zone_campus.world)，白纸黑字写着 `<!-- Interior structural ribs every 6 m to prevent longitudinal LiDAR degeneracy -->`！现实中的地下管廊、长直平滑走廊、跨河大桥、开阔草坪/广场**不会每隔 6 米长出立柱帮 LiDAR 兜底**。
    - 查看 [`laserMapping.cpp:689-806`](../ros2_ws/src/FAST_LIO_ROS2/src/laserMapping.cpp)：`h_share_model` 对雅可比 $H^T H$ **零特征值/局部可定位性分析**，一旦进入退化隧道，IEKF 会沿着无约束轴悄无声息滑移数米，同时对外汇报 `1 cm` 级别的虚假低协方差！
    - 对标 **X-ICP（Tuna et al., IEEE T-RO 2024, ETH RSL / ANYbotics）**：在点云配准内部做 6-DoF 分方向局部可定位性（localizability）分类，仅允许在几何可观方向施加 LiDAR 约束，退化方向交由 IMU + 本体运动学或 RTK 兜底。
 2. **四足高冲击振动与 IMU 饱和未被建模与防护**：
@@ -97,7 +99,7 @@ Go2 旧包以 2.0× 复跑，回环数从 28 降至 0，两次均匹配 6,081/6,
    - 当前 [`IMU_Processing.hpp`](../ros2_ws/src/FAST_LIO_ROS2/src/IMU_Processing.hpp) 无加速度/角速度饱和检测、无冲击自适应噪声放大、无静止 ZUPT 零速约束，甚至 `MAX_INI_COUNT = 10` 让静止初始化退化成 0.05 s 盲取均值。
 3. **完全浪费了四足/轮足最可靠的本体传感器（Proprioception）**：
    - Go2 自带 12 路高频关节编码器 + 足端力/接触状态，云深处 M20 更有 **轮足混合驱动的轮速编码器 + 关节运动学**！
-   - 对标 **Leg-KILO（Ou et al., IEEE RA-L 2024）**、**Pronto（ETH RSL, ANYmal 标配）**、**CompSLAM（ETH CERBERUS, DARPA SubT 冠军）**：在 LiDAR 几何退化（长直管廊/浓烟/雨雾）且 RTK 失锁的“双重盲区”里，**腿部运动学/轮速里程计 + 足端接触约束 + ZUPT** 是防止发散的唯一救命稻草。连我们自己的 [`sim_quadruped.launch.py:33`](../ros2_ws/src/quadruped_sim_bringup/launch/sim_quadruped.launch.py) 都把 `"publish_foot_contacts": False` 显式关掉了！
+   - 对标 **Leg-KILO（Ou et al., IEEE RA-L 2024）**、**Pronto（ETH RSL, ANYmal 标配）**、**CompSLAM（ETH CERBERUS, DARPA SubT 冠军）**：在 LiDAR 几何退化（长直管廊/浓烟/雨雾）且 RTK 失锁的“双重盲区”里，**腿部运动学/轮速里程计 + 足端接触约束 + ZUPT** 是防止发散的唯一救命稻草。连我们自己的 [`sim_quadruped.launch.py:33`](https://github.com/luyorke/RTK_SLAM/blob/ee43794e96db3f7b74d3f8eeb9beeaacdbe6ba3a/ros2_ws/src/quadruped_sim_bringup/launch/sim_quadruped.launch.py) 都把 `"publish_foot_contacts": False` 显式关掉了！
 4. **低安装高度带来的自遮挡与动态物体污染**：
    - 四足雷达离地仅 `0.35–0.55 m`，腿部、背负电池/RTK 杆、行人与车辆近距穿行极易打入近场点云；目前仅有球形 `blind` 裁切（无机身 3D CropBox），且没有任何动态点云剔除机制（对标 **DUFOMap, IEEE RA-L 2024** / **BeautyMap, 2024**），动态行人会被永久烤进 `ikd-Tree` 与关键帧子图里破坏回环与地图。
 5. **10 Hz 里程计满足不了实机高频控狗**：
@@ -159,10 +161,10 @@ Go2 旧包以 2.0× 复跑，回环数从 28 降至 0，两次均匹配 6,081/6,
 | **F-06** | **P0** | [`recapture_manager.cpp:15-27,111-153`](../ros2_ws/src/rtk_slam_backend/src/recapture_manager.cpp) | 重捕获线性漂移界既会被 0.8–2.5 m **子阈值假固定解**击穿并反向封杀后续真解，又会在长室内大漂移后**永久锁死**；且 `relativeIncrementError` 依赖已漂移的 `T_map_odom.rotation()` | 真实城峡/树冠/长室内切换时出现不可逆全局拉歪或永久失锁 | `WP-4` |
 | **F-07** | **P1** | [`trajectory_exporter.cpp:106-120`](../ros2_ws/src/rtk_slam_backend/src/trajectory_exporter.cpp) | 离线稠密轨迹仅绑定单侧 `parent_kf_id`，未在相邻优化关键帧间做误差连续插值 | 离线轨迹在回环/重捕获关键帧边界出现锯齿阶跃 | `WP-3` |
 | **F-08** | **P1** | [`rtk_slam_backend_node.cpp:718-762`](../ros2_ws/src/rtk_slam_backend/src/rtk_slam_backend_node.cpp) | `/rtk_slam/odom_global` 协方差与速度全零；`tf_slew_alpha` 未按 `dt` 归一化且无单步速率上限；缺少 `/diagnostics` 健康状态发布 | 下游 Nav2/安全监控无法感知定位精度与退化态；重捕获瞬间产生 `0.25–0.43 m` 位置跳变 | `WP-4` |
-| **F-09** | **P1** | [`rtk_sim_degrader/degrader_core.py:118-173`](../ros2_ws/src/rtk_sim_degrader/rtk_sim_degrader/degrader_core.py) & [`worlds/rtk_4zone_campus.world:90`](../ros2_ws/src/quadruped_sim_bringup/worlds/rtk_4zone_campus.world) & [`urdf/rtk_rig.xacro:77-145`](../ros2_ws/src/quadruped_sim_bringup/urdf/rtk_rig.xacro) | RTK 仿真缺时间相关慢漂/子阈值假固定/时延/起步多径；隧道加了防退化肋条；IMU 无零偏游走与冲击 | 仿真过于“温室化”，无法检验真机核心失效模式 | `WP-5` |
-| **F-10** | **P1** | [`patrol_waypoints.py:50`](../ros2_ws/src/quadruped_sim_bringup/scripts/patrol_waypoints.py) | 仿真巡航控制器订阅真值 `/sim/ground_truth/odom` 而非本系统 SLAM 输出 | 感知-控制闭环零验证 | `WP-6` |
+| **F-09** | **P1** | [`rtk_sim_degrader/degrader_core.py:118-173`](https://github.com/luyorke/RTK_SLAM/blob/ee43794e96db3f7b74d3f8eeb9beeaacdbe6ba3a/ros2_ws/src/rtk_sim_degrader/rtk_sim_degrader/degrader_core.py) & [`worlds/rtk_4zone_campus.world:90`](https://github.com/luyorke/RTK_SLAM/blob/ee43794e96db3f7b74d3f8eeb9beeaacdbe6ba3a/ros2_ws/src/quadruped_sim_bringup/worlds/rtk_4zone_campus.world) & [`urdf/rtk_rig.xacro:77-145`](https://github.com/luyorke/RTK_SLAM/blob/ee43794e96db3f7b74d3f8eeb9beeaacdbe6ba3a/ros2_ws/src/quadruped_sim_bringup/urdf/rtk_rig.xacro) | RTK 仿真缺时间相关慢漂/子阈值假固定/时延/起步多径；隧道加了防退化肋条；IMU 无零偏游走与冲击 | 仿真过于“温室化”，无法检验真机核心失效模式 | `WP-5` |
+| **F-10** | **P1** | [`patrol_waypoints.py:50`](https://github.com/luyorke/RTK_SLAM/blob/ee43794e96db3f7b74d3f8eeb9beeaacdbe6ba3a/ros2_ws/src/quadruped_sim_bringup/scripts/patrol_waypoints.py) | 仿真巡航控制器订阅真值 `/sim/ground_truth/odom` 而非本系统 SLAM 输出 | 感知-控制闭环零验证 | `WP-6` |
 | **F-11** | **P1** | 全系统（无对应模块） | 缺乏先验地图持久化与**定位模式（Localization Mode）**、动态物体剔除与无 GNSS 3D 地点识别重定位 | 无法支撑真机日常重复巡检与室内冷启动 | `WP-8` |
-| **F-12** | **P1** | 全系统 + [`sim_quadruped.launch.py:33`](../ros2_ws/src/quadruped_sim_bringup/launch/sim_quadruped.launch.py) | 零四足本体运动学/接触/轮速融合；零 100–200 Hz IMU 前向预测里程计；CHAMP 无法爬 8° 坡 | 退化+失锁双重盲区无兜底；无法满足实机高速控狗与复杂地形仿真 | `WP-7`, `WP-9` |
+| **F-12** | **P1** | 全系统 + [`sim_quadruped.launch.py:33`](https://github.com/luyorke/RTK_SLAM/blob/ee43794e96db3f7b74d3f8eeb9beeaacdbe6ba3a/ros2_ws/src/quadruped_sim_bringup/launch/sim_quadruped.launch.py) | 零四足本体运动学/接触/轮速融合；零 100–200 Hz IMU 前向预测里程计；CHAMP 无法爬 8° 坡 | 退化+失锁双重盲区无兜底；无法满足实机高速控狗与复杂地形仿真 | `WP-7`, `WP-9` |
 | **F-13** | **P2** | [`laserMapping.cpp:75,314,356,684`](../ros2_ws/src/FAST_LIO_ROS2/src/laserMapping.cpp) | `s_plot11[scan_count]` 无 `runtime_pos_log` 守卫与 `< MAXN` 边界检查；`/path` 无限 `push_back` | 长时间运行数组越界写坏内存、`/path` 带宽线性膨胀 | `WP-1` |
 | **F-14** | **P2** | [`rtk_slam_backend_node.cpp:249-279`](../ros2_ws/src/rtk_slam_backend/src/rtk_slam_backend_node.cpp) | `cloudCallback` 对非关键帧点云也无条件执行 `pcl::fromROSMsg` + `VoxelGrid`，随后丢弃 | 白费 80–90% 点云反序列化与体素化 CPU，机载平台易引发丢帧 | `WP-1` |
 
@@ -326,7 +328,7 @@ Go2 旧包以 2.0× 复跑，回环数从 28 降至 0，两次均匹配 6,081/6,
 
 ### WP-7 `[Need-Decision]`：四足复杂地形（爬坡/台阶）仿真破局（修 F-12 仿真侧）
 
-- **背景**：[`results/phase3_sim_benchmark.md:105-116`](../results/phase3_sim_benchmark.md) 已证实 Gazebo Classic 11 + CHAMP 开环控制器无法爬过 8° 坡口，继续调 CHAMP 步态参数收益极低。
+- **背景**：[`results/phase3_sim_benchmark.md:105-116`](https://github.com/luyorke/RTK_SLAM/blob/ee43794e96db3f7b74d3f8eeb9beeaacdbe6ba3a/results/phase3_sim_benchmark.md) 已证实 Gazebo Classic 11 + CHAMP 开环控制器无法爬过 8° 坡口，继续调 CHAMP 步态参数收益极低。
 - **两个可选技术路径（需用户拍板）**：
   - **路径 A（推荐，最贴近 Go2 & M20 真机，纯 CPU 极速）**：引入 **MuJoCo + 开源预训练 ONNX RL 策略**（Unitree Go2 / DeepRobotics M20 MJCF + `onnxruntime` CPU 推理，100+ Hz 稳定爬 15–30° 坡与台阶），通过轻量化 ROS 2 Humble 桥接节点发布 `/lidar/points`、`/imu/data`、`/joint_states`、`/foot_contacts`、`/sim/ground_truth/odom` 并对接现有 `rtk_sim_degrader` 与 `rtk_slam_backend`。
   - **路径 B（留在 Gazebo 生态）**：保留当前 Gazebo 4 区世界，将 `champ_base` 替换为轻量 **CPU ONNX RL 步态控制器节点**（继续通过 `joint_group_effort_controller` / 位置控制驱动现有 Go2 URDF），并修正坡口碰撞体锐角过渡。

@@ -10,7 +10,9 @@
 
 ---
 
-## 1. 复现命令与溯源校验
+## 1. 历史复现命令与溯源校验
+
+本页保留早期结果。运行记录的 Git 基点为 `9c6b02f`，具体构建以[指标文件](phase2_dataset_metrics.json)的差分和二进制摘要为准。[回放脚本](https://github.com/luyorke/RTK_SLAM/blob/9c6b02f1864db0f99da02825bfd4b72924aa99da/scripts/replay_public_dataset.py)位于历史版本，当前精简仓库未包含该脚本。以下命令需在对应的历史工程中运行。后续 `ee43794` 的冻结配置复跑见[审查记录](../docs/04_critical_audit_and_optimization_roadmap.md)。
 
 在 Ubuntu 22.04、ROS 2 Humble 的项目根目录运行，每条序列使用独立空输出目录：
 
@@ -66,6 +68,6 @@ python3 scripts/replay_public_dataset.py --seq stadtgarten_seq1 \
 ## 3. 验收门禁与关键工程结论
 
 1. 两条公开序列的无 SE(3) 对齐离线全局 RMSE 为 **`0.225 m`** 和 **`0.082 m`**，较各自 RTK 起步纯 LIO 降低约 **40%** 和 **90%**，较 Standalone RTK 低约 **53 倍**和 **171 倍**。在线、离线均覆盖 **16/16 与 36/36** 个独立控制点。
-2. `stadtgarten_seq1` 中，`naive_rtk` 的离线 RMSE 为 `2.744 m`，RTK 起步纯 LIO 为 `0.788 m`。完整方案记录 **751 条 `outlier_gate` 拒绝**和 **17 次重捕获**，离线 RMSE 为 `0.082 m`。逐条拒绝来自系统判决，公开包提供的是离散控制点，局部逐帧跳变和失锁位移漂移在 [Phase 3](./phase3_sim_benchmark.md) 以连续真值核验。
-3. 两条 bag 的 `/gnss/fix` 只有 `status=0` 和 `status=-1`。`construction_seq1` 的 `proposed` 与 `fix_only` 具有相同决策计数。`stadtgarten_seq1` 有 92 条 `status=0` 观测通过协方差分级进入 Float 分支，其中 91 条被门控拒绝、1 条入图。两种模式在线与离线 RMSE 差均小于 `0.2 mm`。显式 Float/Single 的对照见 [Phase 3 足式结果](./phase3_sim_benchmark.md)。
+2. `stadtgarten_seq1` 中，`naive_rtk` 的离线 RMSE 为 `2.744 m`，RTK 起步纯 LIO 为 `0.788 m`。完整方案记录 **751 条 `outlier_gate` 拒绝**和 **17 次重捕获**，离线 RMSE 为 `0.082 m`。逐条拒绝来自系统判决，公开包提供的是离散控制点，局部逐帧跳变和失锁位移漂移在 [Phase 3](https://github.com/luyorke/RTK_SLAM/blob/3a962ea0e6cc2504945db900694e77c916c2858a/results/phase3_sim_benchmark.md) 以连续真值核验。
+3. 两条 bag 的 `/gnss/fix` 只有 `status=0` 和 `status=-1`。`construction_seq1` 的 `proposed` 与 `fix_only` 具有相同决策计数。`stadtgarten_seq1` 有 92 条 `status=0` 观测通过协方差分级进入 Float 分支，其中 91 条被门控拒绝、1 条入图。两种模式在线与离线 RMSE 差均小于 `0.2 mm`。显式 Float/Single 的对照见 [Phase 3 足式结果](https://github.com/luyorke/RTK_SLAM/blob/3a962ea0e6cc2504945db900694e77c916c2858a/results/phase3_sim_benchmark.md)。
 4. `construction_seq1` 上两种方案同评 16 点，本方案离线 `0.225 m`，FAST-LIO-SAM 为 `0.248 m`。`stadtgarten_seq1` 上同评 36 点的在线结果为 `0.249 m` 和 `0.162 m`，同评 35 点的离线结果为 `0.083 m` 和 `0.068 m`。

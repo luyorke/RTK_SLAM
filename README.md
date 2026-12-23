@@ -8,28 +8,32 @@
 
 左图是四足机器人在园区道路上的跟拍，点击可看原速视频。右图截自 **2026 年 12 月 22 日** 的导航平台录屏，虚线连接编号航点，箭头显示机器人位置和朝向。右侧 MP4 将 8 分钟的航点跟踪过程以 24 倍速展示，动图为 48 倍速预览。左下角的计时从所选片段起点开始，表示实际经过的时间。
 
-两段录像独立拍摄和剪辑。定位精度由下方公开数据集的控制点评估，园区算法对比另用一组实录数据。
+两段视频独立拍摄。右图展示导航平台在已有地图上的航点跟踪。新版 RTK-SLAM 的原生建图与导航全流程仍待外场验收。
+
+[公开序列精度](#公开数据集验证) · [五种方案对比](#676-m-园区环路对比) · [运行指南](#编译与测试)
 
 ## 系统与部署
 
-1. [激光惯性前端](ros2_ws/src/FAST_LIO_ROS2) 对点云去畸变，输出连续的 `odom → base_link`，供局部控制使用。
-2. [因子图后端](ros2_ws/src/rtk_slam_backend/src) 用运动轨迹初始化全局位置和航向，补偿天线与 IMU 之间的杆臂。通过[质量门控](ros2_ws/src/rtk_slam_backend/src/rtk_quality_gate.cpp)和[失锁重捕获](ros2_ws/src/rtk_slam_backend/src/recapture_manager.cpp)处理异常，更新 `map → odom`。
-3. 在 ARM64 四足机器人上完成 ROS 2 部署，核验 Mid-360 点云、约 10 Hz 的激光惯性里程计、室外 RTK 固定解和平台状态回传。本仓库提供定位建图算法、配置与评测资料，导航平台单独部署。
+1. [FAST-LIO2 前端](ros2_ws/src/FAST_LIO_ROS2/src/laserMapping.cpp)利用 IMU 对点云去畸变，输出连续的 `odom → base_link`。
+2. [GTSAM 后端](ros2_ws/src/rtk_slam_backend/src)通过[运动轨迹](ros2_ws/src/rtk_slam_backend/src/global_initializer.cpp)估计初始航向和平移，在因子图中补偿天线与 IMU 的杆臂偏移。[观测筛选](ros2_ws/src/rtk_slam_backend/src/rtk_quality_gate.cpp)和[失锁重捕获](ros2_ws/src/rtk_slam_backend/src/recapture_manager.cpp)共同决定何时恢复融合，后端更新 `map → odom`。
+3. 在 ARM64 四足机器人上接入 ROS 2 定位模块，实测激光惯性里程计约 **10 Hz**，核验 Mid-360 点云、室外 RTK 固定解与平台状态回传。公开仓库提供单天线算法、配置和评测资料，机载系统集成与平台回传代码另行维护。
 
 ## 公开数据集验证
 
-使用 `rtk-slam-dataset` 的两条序列，以控制点计算**未经 SE(3) 事后对齐的全局三维 RMSE**。在线结果只使用当时可获得的数据，离线结果来自全轨迹优化。
+在 [RTK-SLAM Dataset](https://rtk-slam-dataset.github.io/) 的两条手持采集序列上，用独立实测控制点计算**未经 SE(3) 事后对齐的全局三维 RMSE**。Construction 用于开发，Stadtgarten 沿用冻结参数。在线轨迹只使用当时可获得的数据，离线轨迹经过全局批优化。
 
 | 序列 | 主要场景 | 匹配控制点 | 在线 | 离线 |
 | --- | --- | ---: | ---: | ---: |
 | Construction Seq. 1 | 约 9 分钟室内无 RTK | 16 / 16 | **0.2163 m** | 0.2227 m |
 | Stadtgarten Seq. 1 | 树冠与楼宇遮挡 | 36 / 36 | **0.2638 m** | 0.1018 m |
 
-表中采用[冻结配置复跑记录](docs/04_critical_audit_and_optimization_roadmap.md)（`ee43794`）。[早期基准](results/phase2_dataset_metrics.json)（`9c6b02f`）的在线结果分别为 0.215 m 和 0.249 m，保留用于追踪版本差异。
+表中采用 [`ee43794` 冻结配置复跑记录](docs/04_critical_audit_and_optimization_roadmap.md)。[早期评测报告](results/phase2_dataset_benchmark.md)与[原始指标](results/phase2_dataset_metrics.json)记录了此前的运行，在线为 0.215 m 和 0.249 m，离线为 0.225 m 和 0.082 m。`results/` 里的横评报告沿用这组早期公开集数据。
+
+早期报告中 Stadtgarten 的 5% 对应离线结果经 SE(3) 对齐前后的差异（0.082 m 与 0.078 m）。该次在线 RMSE 为 0.249 m。
 
 ## 676 m 园区环路对比
 
-用同一份 Mid-360、IMU 和单天线 RTK 记录回放五种方案。约第 580 秒，RTK 高度出现一次 38.6 cm 的向下突跳。本方案拒绝了这次观测。下表同时列出往返路面高度差，便于观察各方法在局部一致性上的表现。
+用同一段园区实录数据回放五种方案，传感器为 Mid-360、200 Hz IMU 和 10 Hz 单天线 RTK。第 580.4 秒，RTK 高程向下突跳 38.6 cm。本方案拒绝了该次观测，测得净高度偏移 0.0 cm。下表同时列出往返路面高度差，用于比较各方法的局部一致性。
 
 | 方法 | 该次突跳引起的净高度偏移 | 往返路面高度差中位数 |
 | --- | ---: | ---: |
@@ -39,33 +43,15 @@
 | LIO-SAM | −34.9 cm | 1.64 cm |
 | GLIM 1.2 CPU | −28.8 cm | 2.18 cm |
 
-各方法的时间偏移和航向初始化配置见[横评数据](results/baseline_comparison_metrics.json)和[技术报告](results/)。该环路以输入 RTK 作一致性参照，绝对精度以公开集的独立控制点为准。
+本方案在这次突跳下保持稳定，但往返路面的高度差较大。同一路段的输入 RTK 高程也有慢漂移，北侧路段第二趟相对第一趟的中位差为 −6.1 cm。环路上的 RTK 既参与融合又作为一致性参照，绝对精度见上方公开集的独立控制点。
 
-## 1. 仓库目录结构
+表中数据取自[横评记录](results/baseline_comparison_metrics.json)的 `real_dataset.sideview_layering_and_multipath_audit`，五种方案共用 3,158 帧点云。RTK-SLAM、LIO-SAM 和 GLIM 使用 0.16 s 时间偏移，FAST-LIO-SAM 和 MOLA 使用 0 s。FAST-LIO-SAM 和 LIO-SAM 另有起始航向辅助。详见[横评报告](results/RTK_SLAM_开源基线横评与选型汇报.docx)。
 
-```text
-RTK_SLAM/
-├── ros2_ws/src/
-│   ├── FAST_LIO_ROS2/            # 定制紧耦合 LIO 前端（斜坡重力对齐、Mid-360 去畸变、REP-105 TF）
-│   └── rtk_slam_backend/         # 自研 GTSAM 4.2 后端（4-DoF 初始化、3D 杆臂因子、三层门控、异步 GICP 回环）
-├── configs/
-│   ├── rtk_slam_dataset.yaml     # Livox Mid-360 实机参考配置（公开数据集冻结验证基线）
-│   └── sim_quadruped.yaml        # Gazebo 40 线瞬时扫描仿真配置
-├── scripts/
-│   ├── slim_and_inspect_bag.py   # 实机 rosbag 探查与瘦身工具（核查点云/IMU/GNSS 字段）
-│   └── setup_wsl_ros2.sh         # Ubuntu 22.04 + ROS 2 Humble 完整环境初始化脚本参考
-├── docs/                         # 调研、技术方案 v1.1、实施计划与审查优化路线图
-├── results/                      # 算法架构与实测建图汇报报告（.docx）及公开基准机读指标
-├── media/                       # 外场行走和导航地图的无声片段与动图
-├── PROGRESS.md                   # 项目阶段进度与关键决策台账
-└── README.md                     # 本真机移植与部署说明
-```
+## 编译与测试
 
----
+### 安装依赖
 
-## 2. 真机系统依赖安装（Ubuntu 22.04 + ROS 2 Humble）
-
-整套算法**不依赖 Gazebo 或任何仿真包**，在机载电脑（Jetson Orin / x86 NUC，Ubuntu 22.04 + ROS 2 Humble）上只需安装以下运行与编译依赖：
+以下步骤基于 Ubuntu 22.04 和已安装的 ROS 2 Humble。定位模块可独立运行，无需安装 Gazebo。
 
 ```bash
 sudo apt update && sudo apt install -y \
@@ -76,7 +62,9 @@ sudo apt update && sudo apt install -y \
   ros-humble-pcl-ros \
   ros-humble-tf2-ros \
   ros-humble-tf2-eigen \
-  ros-humble-rosbag2-storage-mcap \
+  ros-humble-ament-cmake-gtest ros-humble-ament-cmake-pytest \
+  ros-humble-sensor-msgs-py ros-humble-rosbag2-storage-default-plugins \
+  ros-humble-rosbag2-storage-mcap python3-yaml \
   libgeographic-dev \
   libpcl-dev \
   libeigen3-dev \
@@ -85,20 +73,11 @@ sudo apt update && sudo apt install -y \
   python3-pytest
 ```
 
-> 可选：如果使用 Livox `CustomMsg` 驱动，先在同一工作空间编译安装 `livox_ros_driver2`；若雷达直接输出标准 `sensor_msgs/msg/PointCloud2`（含 Mid-360 `offset_time`、Velodyne、Ouster），无需 `livox_ros_driver2` 即可直接编译运行。
+标准 `PointCloud2` 可直接编译。使用 Livox `CustomMsg` 时，先安装或编译 `livox_ros_driver2` 并加载其环境，再构建前端，确保 CMake 检测到驱动。
 
-建议在 `~/.bashrc` 中启用 CycloneDDS：
+### 构建与回归测试
 
-```bash
-source /opt/ros/humble/setup.bash
-export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
-```
-
----
-
-## 3. 编译与自动化自检
-
-将本仓库的 `ros2_ws/src` 拷贝至真机工作空间（如 `~/rtk_slam_ws/src`）后执行：
+将本仓库的 `ros2_ws/src` 放到 `~/rtk_slam_ws/src`，或使用自己的工作空间。2026 年 12 月 23 日在 WSL2 使用本地构建复跑通过 22 项测试，包括前端 6 项、后端 15 项和 ROS 2 节点集成测试 1 项。
 
 ```bash
 cd ~/rtk_slam_ws
@@ -113,9 +92,7 @@ colcon test --event-handlers console_direct+
 colcon test-result --verbose
 ```
 
----
-
-## 4. 真机适配步骤（单机 YAML 配置）
+## 传感器与坐标系配置
 
 先按驱动输出的消息格式选择[点云预处理分支](ros2_ws/src/FAST_LIO_ROS2/src/preprocess.cpp)，再核对[字段定义](ros2_ws/src/FAST_LIO_ROS2/src/preprocess.h)和点时间单位。
 
@@ -125,75 +102,67 @@ colcon test-result --verbose
 
 [sim_quadruped.yaml](configs/sim_quadruped.yaml) 仅用于 Gazebo 瞬时扫描仿真，配置为 `deskew_enable: false`、`timestamp_unit: 0`。连续扫描的真机应启用运动去畸变，并根据驱动确认时间单位。
 
-上线前务必逐项核对以下 **6 处真机参数**：
+以下参数名按节点和参数组列出。编辑时在对应节点的 `ros__parameters` 下配置。
 
-1. **话题名称**：核对 `fast_lio.common.{lid_topic, imu_topic}` 与 `rtk_slam_backend.topics.gnss_fix`。
-2. **雷达类型与点内时间去畸变**：
-   - `preprocess.lidar_type`：`1 = AVIA (CustomMsg)`、`2 = VELO16 (PointCloud2)`、`3 = OUST64`、`4 = MID360 (PointCloud2)`；
-   - `preprocess.timestamp_unit`：`0 = SEC`、`1 = MS`、`2 = US`、`3 = NS`；
-   - `preprocess.deskew_enable: true`（真机连续扫描务必开启）；
-   - `preprocess.imu_acc_scale`：先检查真机 IMU 静止加速度模长——若驱动输出单位为 `m/s²`（约 `9.81`）则设 `1.0`；若单位为 `g`（约 `1.0`）则设 `9.80665`；设 `0.0` 为自动按原版逻辑处理。
-3. **静止重力对齐**：真机建议配置 `preprocess.imu_init_static_duration_s: 2.0`，开机后保持静止 2–3 秒完成精确重力对齐（避免斜坡开机引入固定倾角）。
-4. **传感器外参（精度建议 ≤ 1 cm）**：
-   - `fast_lio.mapping.{extrinsic_T, extrinsic_R}`：LiDAR 到 IMU 的外参；
-   - `fast_lio.frames.{t_base_imu, r_base_imu}`：`base_link → imu_link` 外参（用于合规发布 `odom → base_link`）；
-   - `rtk_slam_backend.extrinsics.lever_arm_imu`：**IMU 坐标系下 GNSS 天线相位中心位置 `[x, y, z]`（m）**，直接决定坡道与俯仰晃动下的 3D 杆臂精度；
-   - `rtk_slam_backend.extrinsics.{t_imu_eval_base, r_imu_eval_base}`：`imu_link → base_link` 逆变换（用于轨迹导出对齐车体中心）。
-5. **RTK 状态码映射**：实机务必运行 `ros2 topic echo /gnss/fix --once` 核实驱动实际输出的 `status.status` 与 `position_covariance_type`：
-   - 填写 `rtk_slam_backend.gate.fix_status_values` 与 `float_status_values`（严禁把 Single/SPP 单点解误配进 Fix/Float）；
-   - 若 GNSS 驱动把 `position_covariance_type` 设为 `0 (UNKNOWN)`，后端 Layer 1 会安全拒收，需在 GNSS 驱动侧正确填充对角协方差（`type >= 1`）。
-6. **REP-105 TF 树约束（防双父节点冲突）**：
-   - 本系统发布：`map → odom`（后端）与 `odom → base_link`（前端）；
-   - 真机 URDF / `robot_state_publisher` 仅负责发布 `base_link → imu_link / lidar_link / gnss_ant_link` 等静态子链；
-   - **请关闭底盘自带驱动重复广播 `odom → base_link` TF**（或为前端改名 `odom_frame`）。
+1. **话题与时钟**　核对 `fast_lio.common.{lid_topic, imu_topic}` 和 `rtk_slam_backend.topics.gnss_fix`。参考配置使用已同步的传感器时间戳，保持 `time_sync_en: false`。
+2. **点云时间与 IMU 单位**　`preprocess.lidar_type` 依次为 `1 AVIA`、`2 VELO16`、`3 OUST64` 和 `4 MID360`。`preprocess.timestamp_unit` 按秒、毫秒、微秒、纳秒分别填 `0/1/2/3`。连续扫描时开启 `preprocess.deskew_enable`。静止加速度模长若约为 9.81 m/s²，`preprocess.imu_acc_scale` 设为 `1.0`。若输出以 g 为单位，设为 `9.80665`。`0.0` 表示自动缩放。
+3. **静止重力对齐**　`preprocess.imu_init_static_duration_s` 默认为 `0.0`。若配置为 `2.0`，启动时需让传感器保持静止至少 2 秒。
+4. **传感器外参**　`fast_lio.mapping.{extrinsic_T, extrinsic_R}` 描述雷达到 IMU 的变换。`fast_lio.frames.{t_base_imu, r_base_imu}` 给出 IMU 在车体坐标系下的位姿。后端 `extrinsics.lever_arm_imu` 填写天线相位中心在 IMU 坐标系下的位置，单位为米。若导出车体中心轨迹，`extrinsics.{t_imu_eval_base, r_imu_eval_base}` 应填写车体在 IMU 坐标系下的位姿。
+5. **RTK 状态码**　用 `ros2 topic echo /gnss/fix --once` 检查 `status.status` 和 `position_covariance_type`。按实际驱动设置后端 `gate.fix_status_values` 和 `gate.float_status_values`，排除单点解。[质量门控](ros2_ws/src/rtk_slam_backend/src/rtk_quality_gate.cpp)只接受协方差类型在 1 至 3 之间的消息，同时校验协方差对角项、时间戳和状态码。
+6. **TF 树**　后端发布 `map → odom`，前端发布 `odom → base_link`。每个子坐标系只能有一个父坐标系。使用本前端时，若底盘也向 `base_link` 发布里程计 TF，需关闭底盘的这条 TF 广播。只修改 `odom_frame` 名称仍会导致父节点冲突。传感器静态外参由 URDF 和 `robot_state_publisher` 提供。
 
----
+## 启动与导出
 
-## 5. 真机启动、运行监控与离线导出
-
-### 5.1 实时启动
+### 实时启动
 
 ```bash
+source /opt/ros/humble/setup.bash
 source ~/rtk_slam_ws/install/setup.bash
 export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
+run_dir=$(mktemp -d /tmp/rtk_slam.XXXXXX)
+echo "$run_dir"
 
 ros2 launch rtk_slam_backend rtk_slam.launch.py \
   config_file:=/abs/path/to/your_robot.yaml \
   use_sim_time:=false \
-  output_dir:=/tmp/rtk_slam_run
+  output_dir:="$run_dir"
 ```
 
-> 离线回放真机 rosbag 验证时，将 `use_sim_time:=true`，并用 `ros2 bag play <bag_dir> --clock` 回放。
+[启动文件](ros2_ws/src/rtk_slam_backend/launch/rtk_slam.launch.py)会覆盖 YAML 中的 `output.dir` 及五个开关。`enable_rtk`、`enable_lever_arm`、`enable_outlier_gating`、`enable_loop_closure`、`use_float` 均默认为 `true`。例如，禁用回环需在启动命令中追加 `enable_loop_closure:=false`。`enable_rtk:=false` 跳过 RTK 因子添加，仍需固定解建立全局坐标系。离线回放时将 `use_sim_time` 改为 `true`，另开终端用 `ros2 bag play <bag_dir> --clock` 播放数据包。
 
-### 5.2 运行时输出接口
+### 运行时输出
+
+[全局初始化](ros2_ws/src/rtk_slam_backend/src/global_initializer.cpp)只使用通过质量筛选的 RTK 固定解，跳过浮点解。在[参考配置](configs/rtk_slam_dataset.yaml)下，连续保留样本的水平间距至少为 0.10 m。样本达到 10 个、相对窗口首样本的最大水平位移达到 3 m 后，再检查拟合误差。初始化前可查看局部里程计。初始化完成后，全局 TF 和全局里程计随前端更新。
 
 | 类型 | 名称 | 说明 |
 | :--- | :--- | :--- |
-| TF（局部连续） | `odom → base_link` | 10 Hz，保持局部连续，供运控与局部避障使用 |
-| TF（全局校正） | `map → odom` | 10 Hz，由后端 iSAM2 实时更新全局校正 |
-| 话题 | `/lio/odom` | 前端局部激光惯性里程计（10 Hz） |
-| 话题 | `/rtk_slam/odom_global` | `map` 坐标系下的全局融合里程计（10 Hz） |
-| 话题 | `/rtk_slam/map_cloud` | 全局体素下采样点云地图（1 Hz） |
-| 服务 | `/rtk_slam/export_trajectory` | 非破坏性触发一次全图 LM 批优化并导出轨迹快照 |
+| TF | `odom → base_link` | 前端发布车体局部位姿，频率随点云输入变化 |
+| TF | `map → odom` | 后端发布全局校正 |
+| 话题 | `/lio/odom` | `odom` 下的 IMU 位姿，按雷达帧更新 |
+| 话题 | `/rtk_slam/odom_global` | `map` 下的 IMU 位姿，`child_frame_id` 为 `imu_link` |
+| 话题 | `/rtk_slam/map_cloud` | 后端每秒检查一次，有订阅者且地图更新或订阅数增加时发布 |
+| 服务 | `/rtk_slam/export_trajectory` | 对全图执行一次 LM 批优化，导出轨迹快照 |
 
-### 5.3 导出离线精化轨迹与决策审计日志
+### 导出轨迹
 
-运行中随时可调用服务（停机 `Ctrl+C` 也会自动导出最终版）：
+指定 `output_dir` 并完成初始化后，调用以下服务导出快照。节点正常退出时也会尝试导出。
 
 ```bash
 ros2 service call /rtk_slam/export_trajectory std_srvs/srv/Trigger "{}"
 ```
 
-`output_dir` 中生成以下文件：
+[后端](ros2_ws/src/rtk_slam_backend/src/rtk_slam_backend_node.cpp)在输出目录写入轨迹和观测记录。导出的轨迹使用 `t_imu_eval_base` 与 `r_imu_eval_base` 指定的评测参考点。
+
 - `traj_online.txt`：实时因果在线轨迹（TUM 格式，ENU 坐标系）
 - `traj_offline.txt`：全图 Levenberg-Marquardt 批精化 + 跨关键帧 SE(3) 插值轨迹（TUM 格式）
 - `enu_origin.json`：ENU 地理原点 `[lat0, lon0, alt0]`（WGS84）
 - `rtk_decisions.csv`：每条 `/gnss/fix` 的逐条决策（`accepted` / `rejected` / `skipped`）与原因码，便于外场快速定位 RTK 异常
 
-### 5.4 实机录包瘦身与字段探查
+### 录包与字段检查
 
-真机首包建议录制 `/livox/points`（或雷达话题）、`/imu/data`、`/gnss/fix`、`/tf_static`，可用自带工具抽提并核查字段：
+从仓库根目录运行[筛选脚本](scripts/slim_and_inspect_bag.py)。输入必须是已结束录制、含 `metadata.yaml` 和 `.db3` 文件的 ROS 2 SQLite3 包。脚本只保留 `/livox/points`、`/livox/imu` 和 `/gnss/fix`，三者缺一会报错。其他话题名需先调整 `KEEP_TOPICS_DEFAULT`。以下命令保留原包，输出包不含 TF。输出目录必须为新路径。
 
 ```bash
+source /opt/ros/humble/setup.bash
 python3 scripts/slim_and_inspect_bag.py --input /path/to/raw_bag --output /path/to/slim_bag
 ```
